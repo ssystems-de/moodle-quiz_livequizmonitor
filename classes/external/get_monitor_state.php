@@ -139,7 +139,7 @@ class get_monitor_state extends external_api {
             'hastimer' => new external_value(PARAM_BOOL, 'Has countdown timer'),
             'searchtext' => new external_value(PARAM_TEXT, 'Lowercase search haystack'),
             'attemptendat' => new external_value(PARAM_INT, 'Attempt deadline timestamp', VALUE_OPTIONAL),
-            'endtime' => new external_value(PARAM_INT, 'Attempt deadline or finish timestamp', VALUE_OPTIONAL),
+            'endtime' => new external_value(PARAM_INT, 'Attempt deadline timestamp, also for completed attempts', VALUE_OPTIONAL),
             'endtimedisplay' => new external_value(PARAM_TEXT, 'Formatted end time'),
             'endtimedate' => new external_value(PARAM_TEXT, 'Formatted end date, or empty if on the start date'),
             'canextend' => new external_value(PARAM_BOOL, 'Viewer may extend time'),
