@@ -344,7 +344,8 @@ class behat_quiz_livequizmonitor extends behat_base {
 
     /**
      * Make the student's current quiz attempt idle by backdating the latest
-     * question attempt step.
+     * question attempt step, and the attempt's start time if it is later,
+     * because the monitor counts the start of an attempt as an action.
      *
      * @Given /^the student "(?P<username>[^"]*)" has been idle for (?P<minutes>\d+) minutes on quiz "(?P<quizname>[^"]*)"$/
      * @param string $username Student username.
@@ -362,7 +363,7 @@ class behat_quiz_livequizmonitor extends behat_base {
         $quiz = $DB->get_record('quiz', ['name' => $quizname], 'id', MUST_EXIST);
 
         $step = $DB->get_record_sql(
-            "SELECT qas.*
+            "SELECT qas.*, qza.id AS quizattemptid, qza.timestart AS attempttimestart
                FROM {question_attempt_steps} qas
                JOIN {question_attempts} qa ON qa.id = qas.questionattemptid
                JOIN {question_usages} qu ON qu.id = qa.questionusageid
@@ -379,8 +380,11 @@ class behat_quiz_livequizmonitor extends behat_base {
             MUST_EXIST
         );
 
-        $step->timecreated = time() - ($minutes * 60);
-        $DB->update_record('question_attempt_steps', $step);
+        $time = time() - ($minutes * 60);
+        $DB->set_field('question_attempt_steps', 'timecreated', $time, ['id' => $step->id]);
+        if ($step->attempttimestart > $time) {
+            $DB->set_field('quiz_attempts', 'timestart', $time, ['id' => $step->quizattemptid]);
+        }
     }
 
     /**
