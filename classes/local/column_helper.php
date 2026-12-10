@@ -44,12 +44,6 @@ class column_helper {
     const SHOWN_PREFERENCE_NAME = 'quiz_livequizmonitor_showncolumns';
 
     /**
-     * @var string Pattern of extension column ids: "<component>-<name>".
-     * Ends with \z, because "$" would accept a trailing newline.
-     */
-    const EXTENSION_COLUMN_PATTERN = '/^[a-z][a-z0-9_]*-[a-z0-9]+\z/';
-
-    /**
      * Ordered registry of columns known to the monitor table.
      *
      * 'locked' columns (status, actions) can never be hidden by the user,
@@ -88,16 +82,6 @@ class column_helper {
      */
     public static function is_toggleable_column(string $columnid): bool {
         return in_array($columnid, self::get_toggleable_column_ids(), true);
-    }
-
-    /**
-     * Whether the id has the format of an extension column id ("<component>-<name>").
-     *
-     * @param string $columnid Column id.
-     * @return bool
-     */
-    public static function is_extension_column_id(string $columnid): bool {
-        return (bool) preg_match(self::EXTENSION_COLUMN_PATTERN, $columnid);
     }
 
     /**
@@ -158,7 +142,7 @@ class column_helper {
     public static function get_shown_columns(int $userid = 0): array {
         return array_values(array_filter(
             self::read_preference(self::SHOWN_PREFERENCE_NAME, $userid),
-            static fn($columnid): bool => is_string($columnid) && self::is_extension_column_id($columnid)
+            static fn($columnid): bool => is_string($columnid) && extension_id::is_valid($columnid)
         ));
     }
 
@@ -180,7 +164,7 @@ class column_helper {
         $hidden = self::filter_valid_columns($hidden);
         $shown = array_values(array_unique(array_filter(
             $shown,
-            static fn($columnid): bool => is_string($columnid) && self::is_extension_column_id($columnid)
+            static fn($columnid): bool => is_string($columnid) && extension_id::is_valid($columnid)
         )));
 
         set_user_preference(self::PREFERENCE_NAME, json_encode(array_values($hidden)), $userid);
@@ -217,7 +201,7 @@ class column_helper {
 
         $valid = array_filter($columnids, function ($columnid) use ($toggleable): bool {
             return is_string($columnid)
-                && (in_array($columnid, $toggleable, true) || self::is_extension_column_id($columnid));
+                && (in_array($columnid, $toggleable, true) || extension_id::is_valid($columnid));
         });
 
         return array_values(array_unique($valid));

@@ -35,7 +35,7 @@ export const normaliseSearch = (value) => {
  * Whether a student row matches the active filter state.
  *
  * @param {object} student Student row from reactive state
- * @param {object} filters Filter state {search, status, nooverride, useroverride, groupoverride, extension}
+ * @param {object} filters Filter state {search, status, nooverride, useroverride, groupoverride, selected}
  * @returns {boolean}
  */
 export const matchesFilters = (student, filters) => {
@@ -58,11 +58,14 @@ export const matchesFilters = (student, filters) => {
         return false;
     }
 
-    // Filters of other plugins: the student must match every selected one.
-    const extension = filters?.extension ?? [];
-    if (extension.length > 0) {
-        const matched = student.extensionfilters ?? [];
-        if (!extension.every((id) => matched.includes(id))) {
+    // Filters of other plugins: the student must match the selected option of every filter.
+    const selected = Object.entries(filters?.selected ?? {});
+    if (selected.length > 0) {
+        const matches = student.filtermatches ?? [];
+        const matchesoption = ([filter, option]) => matches.some(
+            (match) => match.filter === filter && (match.options ?? []).includes(option)
+        );
+        if (!selected.every(matchesoption)) {
             return false;
         }
     }

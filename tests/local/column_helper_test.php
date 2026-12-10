@@ -168,14 +168,4 @@ final class column_helper_test extends advanced_testcase {
         $this->assertSame('17 %', column_helper::plain_text("17\u{00A0}%"));
         $this->assertSame('a b', column_helper::plain_text("a \t\n  b"));
     }
-
-    /**
-     * Extension column ids need "<component>-<name>" and nothing after it, not even a newline.
-     */
-    public function test_is_extension_column_id(): void {
-        $this->assertTrue(column_helper::is_extension_column_id('local_sebstatus-battery'));
-        $this->assertFalse(column_helper::is_extension_column_id("local_sebstatus-battery\n"));
-        $this->assertFalse(column_helper::is_extension_column_id('local_sebstatus-Battery'));
-        $this->assertFalse(column_helper::is_extension_column_id('battery'));
-    }
 }

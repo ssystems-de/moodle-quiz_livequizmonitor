@@ -25,69 +25,63 @@
 namespace quiz_livequizmonitor\hook;
 
 use cm_info;
+use context;
 use context_module;
+use context_system;
 use core\output\pix_icon;
-use quiz_livequizmonitor\local\column_helper;
+use quiz_livequizmonitor\local\extension_id;
 use stdClass;
 
 /**
  * Lets plugins declare filters for the filter toolbar of the live quiz monitor.
  *
- * Dispatched once per monitor state build (page load and every poll), right before extend_rows.
- * Callbacks get the course, the course module and the quiz, but no students: declare the filters
- * that make sense for this quiz, without loading per-student data. Which students match a filter
- * is set in the extend_rows hook with add_filter_match(), together with columns and highlights.
+ * A filter has options, e.g. the filter "Battery" with the options "Low" and "OK". Each filter is
+ * its own group in the toolbar, with "All" first; users can select one option per filter, and
+ * filters combine with AND. Which students match an option is set in the extend_rows hook with
+ * add_filter_match(), together with columns and highlights.
  *
- * - Each plugin gets one group in the toolbar. Declare it with add_filter_group() before its filters.
- * - Filter ids are "<component>-<name>" like column ids, e.g. "local_sebstatus-lowbattery". The
- *   component part says which group the filter belongs to.
- * - Groups and filters are shown in declaration order. New groups and filters appear after a page
- *   reload; counts and matches update on every poll.
- * - Programming errors that do not depend on data (invalid component or id, a second group for a
- *   component, a duplicate id, a filter without a group) throw a coding_exception.
- * - Empty labels may come from data, so they are ignored with a developer debugging message: the
- *   group or filter is dropped, and so are the filters of a dropped group.
+ * Dispatched with a quiz once per monitor state build (page load and every poll), right before
+ * extend_rows: declare the filters that make sense for this quiz, without loading per-student data.
+ * Without a quiz (e.g. for a site setting), declare every filter your plugin can offer.
+ *
+ * - Pass the component of your plugin and the names of the filter and the option separately;
+ *   names may only contain letters and digits. The filter id is "<component>-<filter>".
+ * - Filters and options are shown in declaration order. A filter without options is not shown.
+ *   New filters and options appear after a page reload; counts and matches update on every poll.
+ * - Programming errors throw a coding_exception: an invalid component or name, a duplicate filter
+ *   or option, an option for a filter that is not declared.
+ * - Labels may come from data. An empty label shows the name instead, with a developer debugging
+ *   message.
  *
  * Columns are not declared here.
  */
 #[\core\attribute\label('Declare filters for the filter toolbar of the live quiz monitor.')]
 #[\core\attribute\tags('quiz_livequizmonitor')]
 final class declare_filters {
-    /**
-     * @var string Pattern for the component of a filter group, e.g. "local_sebstatus".
-     * Ends with \z, because "$" would accept a trailing newline.
-     */
-    protected const COMPONENT_PATTERN = '/^[a-z][a-z0-9_]*\z/';
-
-    /** @var stdClass Course record. */
+    /** @var stdClass|null Course record, null without a quiz. */
     protected $course;
 
-    /** @var cm_info Quiz course module. */
+    /** @var cm_info|null Quiz course module, null without a quiz. */
     protected $cm;
 
-    /** @var stdClass Quiz record. */
+    /** @var stdClass|null Quiz record, null without a quiz. */
     protected $quiz;
 
-    /** @var array[] Declared groups indexed by component, in declaration order. */
-    protected $groups = [];
-
-    /** @var array[] Declared filters indexed by id, in declaration order. */
+    /** @var array[] Declared filters indexed by id, in declaration order, with their options indexed by name. */
     protected $filters = [];
-
-    /** @var bool[] Components whose group was dropped because of an empty label, as keys. */
-    protected $droppedgroups = [];
-
-    /** @var bool[] Ids of filters dropped because of an empty label (own or group), as keys. */
-    protected $droppedfilters = [];
 
     /**
      * Constructor.
      *
-     * @param stdClass $course Course record.
-     * @param cm_info $cm Quiz course module.
-     * @param stdClass $quiz Quiz record.
+     * @param stdClass|null $course Course record, null without a quiz.
+     * @param cm_info|null $cm Quiz course module, null without a quiz.
+     * @param stdClass|null $quiz Quiz record, null without a quiz.
+     * @throws \coding_exception If only some of course, course module and quiz are given.
      */
-    public function __construct(stdClass $course, cm_info $cm, stdClass $quiz) {
+    public function __construct(?stdClass $course = null, ?cm_info $cm = null, ?stdClass $quiz = null) {
+        if (($course === null) !== ($cm === null) || ($cm === null) !== ($quiz === null)) {
+            throw new \coding_exception('Pass course, course module and quiz together, or none of them');
+        }
         $this->course = $course;
         $this->cm = $cm;
         $this->quiz = $quiz;
@@ -98,104 +92,91 @@ final class declare_filters {
     /**
      * Course of the monitored quiz.
      *
-     * @return stdClass
+     * @return stdClass|null Null without a quiz, e.g. for a site setting.
      */
-    public function get_course(): stdClass {
+    public function get_course(): ?stdClass {
         return $this->course;
     }
 
     /**
      * Course module of the monitored quiz.
      *
-     * @return cm_info
+     * @return cm_info|null Null without a quiz, e.g. for a site setting.
      */
-    public function get_cm(): cm_info {
+    public function get_cm(): ?cm_info {
         return $this->cm;
     }
 
     /**
      * Record of the monitored quiz.
      *
-     * @return stdClass
+     * @return stdClass|null Null without a quiz, e.g. for a site setting.
      */
-    public function get_quiz(): stdClass {
+    public function get_quiz(): ?stdClass {
         return $this->quiz;
     }
 
     /**
-     * Module context of the monitored quiz.
+     * Module context of the monitored quiz, or the system context without a quiz.
      *
-     * @return context_module
+     * @return context
      */
-    public function get_context(): context_module {
-        return context_module::instance($this->cm->id);
+    public function get_context(): context {
+        return $this->cm ? context_module::instance($this->cm->id) : context_system::instance();
     }
 
     // Filters.
 
     /**
-     * Declare the toolbar group of a plugin.
+     * Declare a filter, shown as its own group in the toolbar.
      *
-     * @param string $component Component of the plugin, e.g. "local_sebstatus".
-     * @param string $label Group label, already localised.
-     * @throws \coding_exception If the component is invalid or already has a group.
+     * @param string $component Component of your plugin, e.g. "local_sebstatus".
+     * @param string $filter Name of the filter, letters and digits only, e.g. "battery".
+     * @param string $label Filter label, already localised. If empty, the name is shown.
+     * @throws \coding_exception If the component or the name is invalid, or the filter is already declared.
      */
-    public function add_filter_group(string $component, string $label): void {
-        if (!preg_match(self::COMPONENT_PATTERN, $component)) {
-            throw new \coding_exception("Invalid live quiz monitor filter group '{$component}', expected a component name");
-        }
-        if (isset($this->groups[$component]) || isset($this->droppedgroups[$component])) {
-            throw new \coding_exception("Live quiz monitor filter group '{$component}' is already declared");
-        }
-        if (trim($label) === '') {
-            // The label may come from data, so this does not break the monitor.
-            debugging("Live quiz monitor filter group '{$component}' has no label and is not shown", DEBUG_DEVELOPER);
-            $this->droppedgroups[$component] = true;
-            return;
-        }
-
-        $this->groups[$component] = [
-            'component' => $component,
-            'label' => $label,
-        ];
-    }
-
-    /**
-     * Declare a filter in the group of the id's component.
-     *
-     * @param string $id Filter id "<component>-<name>", e.g. "local_sebstatus-lowbattery".
-     * @param string $label Filter label, already localised.
-     * @param pix_icon|null $icon Optional icon shown before the label.
-     * @throws \coding_exception If the id is invalid or already declared, or its component has no group.
-     */
-    public function add_filter(string $id, string $label, ?pix_icon $icon = null): void {
-        if (!column_helper::is_extension_column_id($id)) {
-            throw new \coding_exception("Invalid live quiz monitor filter id '{$id}', expected '<component>-<name>'");
-        }
-        if (isset($this->filters[$id]) || isset($this->droppedfilters[$id])) {
+    public function add_filter(string $component, string $filter, string $label): void {
+        $id = extension_id::make($component, $filter, 'filter');
+        if (isset($this->filters[$id])) {
             throw new \coding_exception("Live quiz monitor filter '{$id}' is already declared");
-        }
-
-        // The component part of the id decides the group, as for column ids.
-        $component = self::get_component($id);
-        if (isset($this->droppedgroups[$component])) {
-            // Already reported when the group was declared.
-            $this->droppedfilters[$id] = true;
-            return;
-        }
-        if (!isset($this->groups[$component])) {
-            throw new \coding_exception("Live quiz monitor filter '{$id}' has no group, declare '{$component}' first");
-        }
-        if (trim($label) === '') {
-            // The label may come from data, so this does not break the monitor.
-            debugging("Live quiz monitor filter '{$id}' has no label and is not shown", DEBUG_DEVELOPER);
-            $this->droppedfilters[$id] = true;
-            return;
         }
 
         $this->filters[$id] = [
             'id' => $id,
-            'label' => $label,
+            'label' => self::label_or_name($label, $filter, "Live quiz monitor filter '{$id}'"),
+            'options' => [],
+        ];
+    }
+
+    /**
+     * Declare an option of a filter.
+     *
+     * @param string $component Component of your plugin, as passed to add_filter().
+     * @param string $filter Name of the filter, as passed to add_filter().
+     * @param string $option Name of the option, letters and digits only, e.g. "low".
+     * @param string $label Option label, already localised. If empty, the name is shown.
+     * @param pix_icon|null $icon Optional icon shown before the label.
+     * @throws \coding_exception If a name is invalid, the filter is not declared or the option is already declared.
+     */
+    public function add_filter_option(
+        string $component,
+        string $filter,
+        string $option,
+        string $label,
+        ?pix_icon $icon = null,
+    ): void {
+        $id = extension_id::make($component, $filter, 'filter');
+        extension_id::check_name($option, 'filter option');
+        if (!isset($this->filters[$id])) {
+            throw new \coding_exception("Live quiz monitor filter '{$id}' is not declared, declare it before its options");
+        }
+        if (isset($this->filters[$id]['options'][$option])) {
+            throw new \coding_exception("Live quiz monitor filter '{$id}' already has an option '{$option}'");
+        }
+
+        $this->filters[$id]['options'][$option] = [
+            'id' => $option,
+            'label' => self::label_or_name($label, $option, "Live quiz monitor filter option '{$id}' '{$option}'"),
             'iconkey' => $icon ? (string) $icon->pix : '',
             'iconcomponent' => $icon ? (string) $icon->component : '',
         ];
@@ -204,63 +185,57 @@ final class declare_filters {
     // Results, read by the monitor and by extend_rows.
 
     /**
-     * Declared groups with their filters, in declaration order. Groups without filters are left out.
+     * Whether a filter is declared.
      *
-     * @return array[] List of ['component', 'label', 'filters' => list of ['id', 'label', 'iconkey', 'iconcomponent']].
+     * @param string $component Component of the plugin.
+     * @param string $filter Name of the filter.
+     * @return bool
      */
-    public function get_filter_groups(): array {
+    public function has_filter(string $component, string $filter): bool {
+        return isset($this->filters[$component . '-' . $filter]);
+    }
+
+    /**
+     * Whether an option of a filter is declared.
+     *
+     * @param string $component Component of the plugin.
+     * @param string $filter Name of the filter.
+     * @param string $option Name of the option.
+     * @return bool
+     */
+    public function has_option(string $component, string $filter, string $option): bool {
+        return isset($this->filters[$component . '-' . $filter]['options'][$option]);
+    }
+
+    /**
+     * Declared filters with their options, in declaration order. Filters without options are left out.
+     *
+     * @return array[] List of ['id', 'label', 'options' => list of ['id', 'label', 'iconkey', 'iconcomponent']].
+     */
+    public function get_filters(): array {
         $result = [];
-        foreach ($this->groups as $component => $group) {
-            $filters = array_values(array_filter(
-                $this->filters,
-                static fn(array $filter): bool => self::get_component($filter['id']) === $component
-            ));
-            if ($filters) {
-                $result[] = $group + ['filters' => $filters];
+        foreach ($this->filters as $filter) {
+            if ($filter['options']) {
+                $result[] = ['id' => $filter['id'], 'label' => $filter['label'], 'options' => array_values($filter['options'])];
             }
         }
         return $result;
     }
 
     /**
-     * Declared filters of all groups, in declaration order.
+     * The label, or the name if the label is empty.
      *
-     * @return array[] Filter id => ['id' => string, 'label' => string].
-     */
-    public function get_filters(): array {
-        return array_map(
-            static fn(array $filter): array => ['id' => $filter['id'], 'label' => $filter['label']],
-            $this->filters
-        );
-    }
-
-    /**
-     * Whether a filter is declared (and not dropped).
-     *
-     * @param string $id Filter id.
-     * @return bool
-     */
-    public function is_declared_filter(string $id): bool {
-        return isset($this->filters[$id]);
-    }
-
-    /**
-     * Whether a filter was dropped because of an empty label, its own or its group's.
-     *
-     * @param string $id Filter id.
-     * @return bool
-     */
-    public function is_dropped_filter(string $id): bool {
-        return isset($this->droppedfilters[$id]);
-    }
-
-    /**
-     * Component part of a filter id.
-     *
-     * @param string $id Valid filter id "<component>-<name>".
+     * @param string $label Label, already localised.
+     * @param string $name Name to show instead of an empty label.
+     * @param string $what What the label is for, used in the debugging message.
      * @return string
      */
-    protected static function get_component(string $id): string {
-        return substr($id, 0, strrpos($id, '-'));
+    protected static function label_or_name(string $label, string $name, string $what): string {
+        if (trim($label) !== '') {
+            return $label;
+        }
+        // The label may come from data, so this does not break the monitor.
+        debugging("{$what} has no label, its name is shown instead", DEBUG_DEVELOPER);
+        return $name;
     }
 }

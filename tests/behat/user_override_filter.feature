@@ -62,6 +62,19 @@ Feature: Filter by user override in live quiz monitor
     And "User (1)" "button" should exist
 
   @javascript
+  Scenario: An override filter without matches shows the no students message
+    Given I log in as "teacher1"
+    And I am on the live monitor report for "Quiz 1"
+
+    When I click on "Group (0)" "button"
+    Then I should see "No students match the current filters."
+    And I should not see "Student ONE" in the "[data-region='student-table']" "css_element"
+
+    When I click on "Group (0)" "button"
+    Then I should not see "No students match the current filters."
+    And I should see "Student ONE" in the "[data-region='student-table']" "css_element"
+
+  @javascript
   Scenario: Teacher without manageoverrides or viewoverrides capability does not see the filter
     Given the following "permission overrides" exist:
       | capability                | permission | role           | contextlevel | reference |

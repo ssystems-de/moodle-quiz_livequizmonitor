@@ -37,13 +37,13 @@ use quiz_livequizmonitor\hook\extend_rows;
  * so the callbacks know which configuration to use.
  *
  * Config per component:
- * - columns: list of [column id, label, defaulthidden]
- * - values: list of [column id, userid, value, sortvalue, ishtml]
+ * - columns: list of [component, column, label, defaulthidden]
+ * - values: list of [component, column, userid, value, sortvalue, ishtml]
  * - highlights: list of [userid, severity]
  * - actions: list of [userid, label, url path, withicon, newtab]
- * - groups: list of [component, label] (declare_filters)
- * - filters: list of [filter id, label, withicon] (declare_filters)
- * - matches: list of [filter id, userid]
+ * - filters: list of [component, filter, label] (declare_filters)
+ * - options: list of [component, filter, option, label, withicon] (declare_filters)
+ * - matches: list of [component, filter, option, userid]
  * - throw: true to throw after the contributions were made
  */
 class extension_callbacks {
@@ -76,15 +76,15 @@ class extension_callbacks {
     public static function declare_filters(declare_filters $hook): void {
         self::$calls[declare_filters::class][] = [
             'component' => static::COMPONENT,
-            'quizid' => (int) $hook->get_quiz()->id,
+            'quizid' => (int) ($hook->get_quiz()->id ?? 0),
         ];
         $config = self::$config[static::COMPONENT] ?? [];
 
-        foreach ($config['groups'] ?? [] as [$component, $label]) {
-            $hook->add_filter_group($component, $label);
+        foreach ($config['filters'] ?? [] as [$component, $filter, $label]) {
+            $hook->add_filter($component, $filter, $label);
         }
-        foreach ($config['filters'] ?? [] as [$id, $label, $withicon]) {
-            $hook->add_filter($id, $label, $withicon ? new pix_icon('i/warning', '') : null);
+        foreach ($config['options'] ?? [] as [$component, $filter, $option, $label, $withicon]) {
+            $hook->add_filter_option($component, $filter, $option, $label, $withicon ? new pix_icon('i/warning', '') : null);
         }
     }
 
@@ -100,14 +100,14 @@ class extension_callbacks {
         ];
         $config = self::$config[static::COMPONENT] ?? [];
 
-        foreach ($config['columns'] ?? [] as [$id, $label, $defaulthidden]) {
-            $hook->add_column($id, $label, $defaulthidden);
+        foreach ($config['columns'] ?? [] as [$component, $column, $label, $defaulthidden]) {
+            $hook->add_column($component, $column, $label, $defaulthidden);
         }
-        foreach ($config['values'] ?? [] as [$id, $userid, $value, $sortvalue, $ishtml]) {
+        foreach ($config['values'] ?? [] as [$component, $column, $userid, $value, $sortvalue, $ishtml]) {
             if ($ishtml) {
-                $hook->set_html_value($id, $userid, $value, $sortvalue);
+                $hook->set_html_value($component, $column, $userid, $value, $sortvalue);
             } else {
-                $hook->set_value($id, $userid, $value, $sortvalue);
+                $hook->set_value($component, $column, $userid, $value, $sortvalue);
             }
         }
         foreach ($config['highlights'] ?? [] as [$userid, $severity]) {
@@ -117,8 +117,8 @@ class extension_callbacks {
             $icon = $withicon ? new pix_icon('i/info', '') : null;
             $hook->add_action($userid, $label, new moodle_url($path, ['id' => $userid]), $icon, $newtab);
         }
-        foreach ($config['matches'] ?? [] as [$id, $userid]) {
-            $hook->add_filter_match($id, $userid);
+        foreach ($config['matches'] ?? [] as [$component, $filter, $option, $userid]) {
+            $hook->add_filter_match($component, $filter, $option, $userid);
         }
 
         if (!empty($config['throw'])) {

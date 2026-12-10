@@ -318,10 +318,10 @@ final class get_monitor_state_test extends advanced_testcase {
         $cm = get_coursemodule_from_instance('quiz', $quiz->id, $course->id, false, MUST_EXIST);
 
         \quiz_livequizmonitor\tests\extension_callbacks::$config['quiz_livequizmonitor'] = [
-            'columns' => [['quiz_livequizmonitor-fixture', 'Fixture', false]],
+            'columns' => [['quiz_livequizmonitor', 'fixture', 'Fixture', false]],
             'values' => [
-                ['quiz_livequizmonitor-fixture', (int) $first->id, 'two', 2, false],
-                ['quiz_livequizmonitor-fixture', (int) $second->id, 'one', 1, false],
+                ['quiz_livequizmonitor', 'fixture', (int) $first->id, 'two', 2, false],
+                ['quiz_livequizmonitor', 'fixture', (int) $second->id, 'one', 1, false],
             ],
             'highlights' => [[(int) $first->id, 'warning']],
             'actions' => [[(int) $first->id, 'Fixture action', '/user/profile.php', true, true]],
@@ -348,7 +348,7 @@ final class get_monitor_state_test extends advanced_testcase {
     }
 
     /**
-     * Declared filters with their counts and the matches per student are part of the poll payload.
+     * Declared filters with the counts of their options and the matches per student are part of the poll payload.
      */
     public function test_execute_includes_extension_filters(): void {
         $this->resetAfterTest();
@@ -366,9 +366,9 @@ final class get_monitor_state_test extends advanced_testcase {
         $cm = get_coursemodule_from_instance('quiz', $quiz->id, $course->id, false, MUST_EXIST);
 
         \quiz_livequizmonitor\tests\extension_callbacks::$config['quiz_livequizmonitor'] = [
-            'groups' => [['quiz_livequizmonitor', 'Fixture filters']],
-            'filters' => [['quiz_livequizmonitor-odd', 'Odd', true]],
-            'matches' => [['quiz_livequizmonitor-odd', (int) $first->id]],
+            'filters' => [['quiz_livequizmonitor', 'position', 'Position']],
+            'options' => [['quiz_livequizmonitor', 'position', 'odd', 'Odd', true]],
+            'matches' => [['quiz_livequizmonitor', 'position', 'odd', (int) $first->id]],
         ];
 
         $this->setUser($teacher);
@@ -377,17 +377,19 @@ final class get_monitor_state_test extends advanced_testcase {
 
         $this->assertSame([
             [
-                'component' => 'quiz_livequizmonitor',
-                'label' => 'Fixture filters',
-                'filters' => [
-                    ['id' => 'quiz_livequizmonitor-odd', 'label' => 'Odd', 'iconkey' => 'i/warning',
-                        'iconcomponent' => 'moodle', 'count' => 1],
+                'id' => 'quiz_livequizmonitor-position',
+                'label' => 'Position',
+                'options' => [
+                    ['id' => 'odd', 'label' => 'Odd', 'iconkey' => 'i/warning', 'iconcomponent' => 'moodle', 'count' => 1],
                 ],
             ],
-        ], $result['extensionfiltergroups']);
+        ], $result['filters']);
         $bystudent = array_column($result['students'], null, 'userid');
-        $this->assertSame(['quiz_livequizmonitor-odd'], $bystudent[$first->id]['extensionfilters']);
-        $this->assertSame([], $bystudent[$second->id]['extensionfilters']);
+        $this->assertSame(
+            [['filter' => 'quiz_livequizmonitor-position', 'options' => ['odd']]],
+            $bystudent[$first->id]['filtermatches']
+        );
+        $this->assertSame([], $bystudent[$second->id]['filtermatches']);
     }
 
     /**
@@ -410,12 +412,12 @@ final class get_monitor_state_test extends advanced_testcase {
         $cm = get_coursemodule_from_instance('quiz', $quiz->id, $course->id, false, MUST_EXIST);
 
         \quiz_livequizmonitor\tests\extension_callbacks::$config['quiz_livequizmonitor'] = [
-            'columns' => [['quiz_livequizmonitor-fixture', 'Signal <50%', false]],
-            'values' => [['quiz_livequizmonitor-fixture', (int) $student->id, 'Battery <20%', null, false]],
+            'columns' => [['quiz_livequizmonitor', 'fixture', 'Signal <50%', false]],
+            'values' => [['quiz_livequizmonitor', 'fixture', (int) $student->id, 'Battery <20%', null, false]],
             'actions' => [[(int) $student->id, 'Log <today>', '/user/profile.php', false, false]],
-            'groups' => [['quiz_livequizmonitor', 'SEB <demo>']],
-            'filters' => [['quiz_livequizmonitor-low', 'Battery <20%', false]],
-            'matches' => [['quiz_livequizmonitor-low', (int) $student->id]],
+            'filters' => [['quiz_livequizmonitor', 'battery', 'SEB <demo>']],
+            'options' => [['quiz_livequizmonitor', 'battery', 'low', 'Battery <20%', false]],
+            'matches' => [['quiz_livequizmonitor', 'battery', 'low', (int) $student->id]],
         ];
 
         $this->setUser($teacher);
@@ -423,8 +425,8 @@ final class get_monitor_state_test extends advanced_testcase {
         $result = external_api::clean_returnvalue(get_monitor_state::execute_returns(), $result);
 
         $this->assertSame('Signal <50%', $result['extensioncolumns'][0]['label']);
-        $this->assertSame('SEB <demo>', $result['extensionfiltergroups'][0]['label']);
-        $this->assertSame('Battery <20%', $result['extensionfiltergroups'][0]['filters'][0]['label']);
+        $this->assertSame('SEB <demo>', $result['filters'][0]['label']);
+        $this->assertSame('Battery <20%', $result['filters'][0]['options'][0]['label']);
         $row = $result['students'][0];
         $this->assertSame('Battery &lt;20%', $row['extensioncells'][0]['display']);
         $this->assertStringEndsWith(' battery <20%', $row['searchtext']);
@@ -449,7 +451,7 @@ final class get_monitor_state_test extends advanced_testcase {
         $result = get_monitor_state::execute($cm->id, 0, 'status', 'asc');
         $result = external_api::clean_returnvalue(get_monitor_state::execute_returns(), $result);
 
-        $this->assertSame([], $result['extensionfiltergroups']);
-        $this->assertSame([], $result['students'][0]['extensionfilters']);
+        $this->assertSame([], $result['filters']);
+        $this->assertSame([], $result['students'][0]['filtermatches']);
     }
 }

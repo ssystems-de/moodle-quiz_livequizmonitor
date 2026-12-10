@@ -101,8 +101,8 @@ export const createInitialState = () => ({
             nooverride: false,
             useroverride: false,
             groupoverride: false,
-            // Selected filters of other plugins (filter ids), combined with AND.
-            extension: [],
+            // Selected option per filter of other plugins (filter id => option id), combined with AND.
+            selected: {},
         },
         sortcolumn: 'status',
         sortdirection: 'asc',
@@ -118,20 +118,23 @@ export const createInitialState = () => ({
         canviewattempts: false,
         canviewlogs: false,
         extensioncolumns: [],
-        extensionfiltergroups: [],
+        // Filters of other plugins with their options and counts; null until the first poll.
+        filterdefinitions: null,
     },
     summary: emptySummary(),
     students: [],
 });
 
 /**
- * Ids of all filters in the given filter groups of other plugins.
+ * Whether an option of a filter is declared.
  *
- * @param {Array} groups Filter groups from the monitor state (meta.extensionfiltergroups)
- * @returns {string[]}
+ * @param {Array} definitions Filters from the monitor state (meta.filterdefinitions)
+ * @param {string} filter Filter id
+ * @param {string} option Option id
+ * @returns {boolean}
  */
-export const declaredFilterIds = (groups) => (groups ?? []).flatMap(
-    (group) => (group.filters ?? []).map((filter) => filter.id)
+export const isDeclaredOption = (definitions, filter, option) => (definitions ?? []).some(
+    (definition) => definition.id === filter && (definition.options ?? []).some((candidate) => candidate.id === option)
 );
 
 /**
@@ -144,7 +147,7 @@ const normaliseStudents = (students) => students.map((student) => ({
     extensioncells: [],
     highlight: '',
     extensionactions: [],
-    extensionfilters: [],
+    filtermatches: [],
     ...student,
     id: student.userid,
 }));
@@ -206,14 +209,15 @@ class MonitorMutations {
             stateManager.state.meta.groupoverridecount = payload.groupoverridecount;
         }
         stateManager.state.meta.extensioncolumns = payload.extensioncolumns ?? [];
-        stateManager.state.meta.extensionfiltergroups = payload.extensionfiltergroups ?? [];
+        stateManager.state.meta.filterdefinitions = payload.filters ?? [];
 
-        // A selected filter that is no longer declared (e.g. the plugin was disabled) must not
+        // A selected option that is no longer declared (e.g. the plugin was disabled) must not
         // restrict the rows anymore. Its button stays until the page is reloaded.
-        const declared = new Set(declaredFilterIds(stateManager.state.meta.extensionfiltergroups));
-        const selected = stateManager.state.meta.filters.extension ?? [];
-        if (selected.some((id) => !declared.has(id))) {
-            stateManager.state.meta.filters.extension = selected.filter((id) => declared.has(id));
+        const definitions = stateManager.state.meta.filterdefinitions;
+        const selected = stateManager.state.meta.filters.selected ?? {};
+        const declared = Object.entries(selected).filter(([filter, option]) => isDeclaredOption(definitions, filter, option));
+        if (declared.length !== Object.keys(selected).length) {
+            stateManager.state.meta.filters.selected = Object.fromEntries(declared);
         }
 
         // Update summary buckets in place so watchers receive summary.<bucket>:updated events.
@@ -337,46 +341,33 @@ class MonitorMutations {
     }
 
     /**
-     * Toggle a filter of another plugin.
+     * Select an option of a filter, or clear the filter.
      *
-     * Like the status and override filters, one filter per plugin group can be selected: selecting
-     * a filter replaces the selected filter of the same group. Filters of different groups combine
-     * with AND.
+     * Like the status filter, one option per filter can be selected: selecting an option replaces
+     * the selected option of the same filter, selecting it again clears the filter, and so does the
+     * "All" entry (empty option). Filters combine with AND.
+     *
+     * Before the first poll the filters are not known yet: the option is selected anyway, and
+     * refreshState removes it if the first poll does not declare it.
      *
      * @param {StateManager} stateManager
-     * @param {string} id Filter id
+     * @param {object} payload
+     * @param {string} payload.filter Filter id
+     * @param {string} payload.option Option id, empty for "All"
      */
-    setExtensionFilter(stateManager, id) {
-        const group = (stateManager.state.meta.extensionfiltergroups ?? []).find(
-            (candidate) => declaredFilterIds([candidate]).includes(id)
-        );
-        if (!group) {
+    setFilterOption(stateManager, {filter, option}) {
+        const selected = {...(stateManager.state.meta.filters.selected ?? {})};
+        if (!option || selected[filter] === option) {
+            delete selected[filter];
+        } else if (stateManager.state.meta.filterdefinitions === null
+                || isDeclaredOption(stateManager.state.meta.filterdefinitions, filter, option)) {
+            selected[filter] = option;
+        } else {
             return;
         }
-        const groupids = new Set(declaredFilterIds([group]));
-        const selected = stateManager.state.meta.filters.extension ?? [];
         stateManager.setReadOnly(false);
-        // Assign a new list instead of changing the current one.
-        stateManager.state.meta.filters.extension = selected.includes(id)
-            ? selected.filter((other) => other !== id)
-            : [...selected.filter((other) => !groupids.has(other)), id];
-        stateManager.setReadOnly(true);
-    }
-
-    /**
-     * Clear the selected filters of one plugin ("All" entry of its toolbar group).
-     *
-     * @param {StateManager} stateManager
-     * @param {string} component Component of the filter group
-     */
-    clearExtensionFilterGroup(stateManager, component) {
-        const group = (stateManager.state.meta.extensionfiltergroups ?? []).find(
-            (candidate) => candidate.component === component
-        );
-        const groupids = new Set(declaredFilterIds(group ? [group] : []));
-        stateManager.setReadOnly(false);
-        stateManager.state.meta.filters.extension = (stateManager.state.meta.filters.extension ?? [])
-            .filter((id) => !groupids.has(id));
+        // Assign a new object instead of changing the current one.
+        stateManager.state.meta.filters.selected = selected;
         stateManager.setReadOnly(true);
     }
 
@@ -392,7 +383,7 @@ class MonitorMutations {
         stateManager.state.meta.filters.nooverride = false;
         stateManager.state.meta.filters.useroverride = false;
         stateManager.state.meta.filters.groupoverride = false;
-        stateManager.state.meta.filters.extension = [];
+        stateManager.state.meta.filters.selected = {};
         stateManager.setReadOnly(true);
     }
 

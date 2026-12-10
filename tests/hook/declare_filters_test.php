@@ -25,10 +25,11 @@
 namespace quiz_livequizmonitor\hook;
 
 use advanced_testcase;
+use context_system;
 use core\output\pix_icon;
 
 /**
- * Tests for declaring filter groups and filters.
+ * Tests for declaring filters and their options.
  *
  * @covers \quiz_livequizmonitor\hook\declare_filters
  */
@@ -59,87 +60,120 @@ final class declare_filters_test extends advanced_testcase {
     }
 
     /**
-     * Groups and filters are kept in declaration order, with their icons.
+     * Without a quiz (e.g. for a site setting) the quiz data is null and the context is the system context.
      */
-    public function test_groups_and_filters_in_declaration_order(): void {
+    public function test_without_quiz(): void {
+        $hook = new declare_filters();
+
+        $this->assertNull($hook->get_course());
+        $this->assertNull($hook->get_cm());
+        $this->assertNull($hook->get_quiz());
+        $this->assertSame(context_system::instance()->id, $hook->get_context()->id);
+
+        $hook->add_filter('local_sebstatus', 'battery', 'Battery');
+        $hook->add_filter_option('local_sebstatus', 'battery', 'low', 'Low');
+        $this->assertSame(['local_sebstatus-battery'], array_column($hook->get_filters(), 'id'));
+    }
+
+    /**
+     * Course, course module and quiz are given together or not at all.
+     */
+    public function test_partial_quiz_data_throws(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+
+        $this->expectException(\coding_exception::class);
+        $this->expectExceptionMessage('Pass course, course module and quiz together, or none of them');
+        new declare_filters($course);
+    }
+
+    /**
+     * Filters and options are kept in declaration order, with their icons; one plugin may declare several filters.
+     */
+    public function test_filters_and_options_in_declaration_order(): void {
         $hook = $this->create_hook();
 
-        $hook->add_filter_group('local_fixturetwo', 'Second plugin');
-        $hook->add_filter_group('quiz_livequizmonitor', 'Fixture filters');
-        $hook->add_filter('quiz_livequizmonitor-odd', 'Odd', new pix_icon('i/warning', '', 'moodle'));
-        $hook->add_filter('local_fixturetwo-even', 'Even');
-        $hook->add_filter('quiz_livequizmonitor-first', 'First');
+        $hook->add_filter('local_fixturetwo', 'parity', 'Parity');
+        $hook->add_filter('quiz_livequizmonitor', 'position', 'Position');
+        $hook->add_filter_option('quiz_livequizmonitor', 'position', 'odd', 'Odd', new pix_icon('i/warning', '', 'moodle'));
+        $hook->add_filter_option('local_fixturetwo', 'parity', 'even', 'Even');
+        $hook->add_filter_option('quiz_livequizmonitor', 'position', 'first', 'First');
+        $hook->add_filter('quiz_livequizmonitor', 'last', 'Last');
+        $hook->add_filter_option('quiz_livequizmonitor', 'last', 'last', 'Last student');
 
         $this->assertSame([
             [
-                'component' => 'local_fixturetwo',
-                'label' => 'Second plugin',
-                'filters' => [
-                    ['id' => 'local_fixturetwo-even', 'label' => 'Even', 'iconkey' => '', 'iconcomponent' => ''],
+                'id' => 'local_fixturetwo-parity',
+                'label' => 'Parity',
+                'options' => [
+                    ['id' => 'even', 'label' => 'Even', 'iconkey' => '', 'iconcomponent' => ''],
                 ],
             ],
             [
-                'component' => 'quiz_livequizmonitor',
-                'label' => 'Fixture filters',
-                'filters' => [
-                    ['id' => 'quiz_livequizmonitor-odd', 'label' => 'Odd', 'iconkey' => 'i/warning', 'iconcomponent' => 'moodle'],
-                    ['id' => 'quiz_livequizmonitor-first', 'label' => 'First', 'iconkey' => '', 'iconcomponent' => ''],
+                'id' => 'quiz_livequizmonitor-position',
+                'label' => 'Position',
+                'options' => [
+                    ['id' => 'odd', 'label' => 'Odd', 'iconkey' => 'i/warning', 'iconcomponent' => 'moodle'],
+                    ['id' => 'first', 'label' => 'First', 'iconkey' => '', 'iconcomponent' => ''],
                 ],
             ],
-        ], $hook->get_filter_groups());
-        $this->assertSame([
-            'quiz_livequizmonitor-odd' => ['id' => 'quiz_livequizmonitor-odd', 'label' => 'Odd'],
-            'local_fixturetwo-even' => ['id' => 'local_fixturetwo-even', 'label' => 'Even'],
-            'quiz_livequizmonitor-first' => ['id' => 'quiz_livequizmonitor-first', 'label' => 'First'],
+            [
+                'id' => 'quiz_livequizmonitor-last',
+                'label' => 'Last',
+                'options' => [
+                    ['id' => 'last', 'label' => 'Last student', 'iconkey' => '', 'iconcomponent' => ''],
+                ],
+            ],
         ], $hook->get_filters());
     }
 
     /**
-     * Without declarations the results are empty; a group without filters is left out.
+     * Without declarations the result is empty; a filter without options is left out but still declared.
      */
-    public function test_group_without_filters_is_left_out(): void {
+    public function test_filter_without_options_is_left_out(): void {
         $hook = $this->create_hook();
-        $this->assertSame([], $hook->get_filter_groups());
-
-        $hook->add_filter_group('quiz_livequizmonitor', 'Fixture filters');
-
-        $this->assertSame([], $hook->get_filter_groups());
         $this->assertSame([], $hook->get_filters());
+
+        $hook->add_filter('quiz_livequizmonitor', 'position', 'Position');
+
+        $this->assertSame([], $hook->get_filters());
+        $this->assertTrue($hook->has_filter('quiz_livequizmonitor', 'position'));
+        $this->assertFalse($hook->has_option('quiz_livequizmonitor', 'position', 'odd'));
     }
 
     /**
-     * A group with an empty label is dropped with debugging, and so are its filters, without another message.
+     * has_filter() and has_option() report declared filters and options only.
      */
-    public function test_group_without_label_is_dropped(): void {
+    public function test_has_filter_and_option(): void {
         $hook = $this->create_hook();
+        $hook->add_filter('quiz_livequizmonitor', 'position', 'Position');
+        $hook->add_filter_option('quiz_livequizmonitor', 'position', 'odd', 'Odd');
 
-        $hook->add_filter_group('quiz_livequizmonitor', ' ');
-        $this->assertDebuggingCalledCount(1);
-
-        $hook->add_filter('quiz_livequizmonitor-odd', 'Odd');
-        $this->assertDebuggingNotCalled();
-        $this->assertSame([], $hook->get_filter_groups());
-        $this->assertSame([], $hook->get_filters());
-        $this->assertTrue($hook->is_dropped_filter('quiz_livequizmonitor-odd'));
+        $this->assertTrue($hook->has_filter('quiz_livequizmonitor', 'position'));
+        $this->assertFalse($hook->has_filter('quiz_livequizmonitor', 'other'));
+        $this->assertFalse($hook->has_filter('local_other', 'position'));
+        $this->assertTrue($hook->has_option('quiz_livequizmonitor', 'position', 'odd'));
+        $this->assertFalse($hook->has_option('quiz_livequizmonitor', 'position', 'even'));
     }
 
     /**
-     * A filter with an empty label is dropped with debugging; the other filters are kept.
+     * Empty labels show the name instead, with a debugging message, so nothing disappears.
      */
-    public function test_filter_without_label_is_dropped(): void {
+    public function test_empty_labels_show_the_name(): void {
         $hook = $this->create_hook();
-        $hook->add_filter_group('quiz_livequizmonitor', 'Fixture filters');
 
-        $hook->add_filter('quiz_livequizmonitor-empty', '');
-        $this->assertDebuggingCalledCount(1);
-        $hook->add_filter('quiz_livequizmonitor-odd', 'Odd');
+        $hook->add_filter('quiz_livequizmonitor', 'position', ' ');
+        $this->assertDebuggingCalled(
+            "Live quiz monitor filter 'quiz_livequizmonitor-position' has no label, its name is shown instead"
+        );
+        $hook->add_filter_option('quiz_livequizmonitor', 'position', 'odd', '');
+        $this->assertDebuggingCalled(
+            "Live quiz monitor filter option 'quiz_livequizmonitor-position' 'odd' has no label, its name is shown instead"
+        );
 
-        $this->assertSame(['quiz_livequizmonitor-odd'], array_keys($hook->get_filters()));
-        $this->assertTrue($hook->is_dropped_filter('quiz_livequizmonitor-empty'));
-        $this->assertFalse($hook->is_dropped_filter('quiz_livequizmonitor-odd'));
-        $this->assertTrue($hook->is_declared_filter('quiz_livequizmonitor-odd'));
-        $this->assertFalse($hook->is_declared_filter('quiz_livequizmonitor-empty'));
-        $this->assertFalse($hook->is_declared_filter('quiz_livequizmonitor-unknown'));
+        $filters = $hook->get_filters();
+        $this->assertSame('position', $filters[0]['label']);
+        $this->assertSame('odd', $filters[0]['options'][0]['label']);
     }
 
     /**
@@ -150,53 +184,50 @@ final class declare_filters_test extends advanced_testcase {
     public static function programming_error_provider(): array {
         return [
             'invalid component' => [
-                static fn(declare_filters $hook) => $hook->add_filter_group('Local_Bad', 'Bad'),
-                "Invalid live quiz monitor filter group 'Local_Bad'",
+                static fn(declare_filters $hook) => $hook->add_filter('Local_Bad', 'position', 'Bad'),
+                "Invalid component 'Local_Bad' for a live quiz monitor filter",
             ],
-            'component with a dash' => [
-                static fn(declare_filters $hook) => $hook->add_filter_group('local_bad-name', 'Bad'),
-                "Invalid live quiz monitor filter group 'local_bad-name'",
+            'component with a double underscore' => [
+                static fn(declare_filters $hook) => $hook->add_filter('local__bad', 'position', 'Bad'),
+                "Invalid component 'local__bad' for a live quiz monitor filter",
             ],
             'component with a trailing newline' => [
-                static fn(declare_filters $hook) => $hook->add_filter_group("local_bad\n", 'Bad'),
-                "Invalid live quiz monitor filter group 'local_bad",
+                static fn(declare_filters $hook) => $hook->add_filter("local_bad\n", 'position', 'Bad'),
+                "Invalid component 'local_bad",
             ],
-            'second group for a component' => [
-                static function (declare_filters $hook): void {
-                    $hook->add_filter_group('quiz_livequizmonitor', 'Fixture filters');
-                    $hook->add_filter_group('quiz_livequizmonitor', 'Again');
-                },
-                "Live quiz monitor filter group 'quiz_livequizmonitor' is already declared",
+            'filter name with a dot' => [
+                static fn(declare_filters $hook) => $hook->add_filter('quiz_livequizmonitor', 'R1.01', 'Room'),
+                "Invalid name 'R1.01' for a live quiz monitor filter, use letters and digits only",
             ],
-            'invalid filter name' => [
-                static function (declare_filters $hook): void {
-                    $hook->add_filter_group('quiz_livequizmonitor', 'Fixture filters');
-                    $hook->add_filter('quiz_livequizmonitor-Bad', 'Bad');
-                },
-                "Invalid live quiz monitor filter id 'quiz_livequizmonitor-Bad'",
-            ],
-            'filter id with a trailing newline' => [
-                static function (declare_filters $hook): void {
-                    $hook->add_filter_group('quiz_livequizmonitor', 'Fixture filters');
-                    $hook->add_filter("quiz_livequizmonitor-odd\n", 'Odd');
-                },
-                "Invalid live quiz monitor filter id 'quiz_livequizmonitor-odd",
-            ],
-            'filter without component' => [
-                static fn(declare_filters $hook) => $hook->add_filter('odd', 'Odd'),
-                "Invalid live quiz monitor filter id 'odd'",
+            'empty filter name' => [
+                static fn(declare_filters $hook) => $hook->add_filter('quiz_livequizmonitor', '', 'Empty'),
+                "Invalid name '' for a live quiz monitor filter",
             ],
             'duplicate filter' => [
                 static function (declare_filters $hook): void {
-                    $hook->add_filter_group('quiz_livequizmonitor', 'Fixture filters');
-                    $hook->add_filter('quiz_livequizmonitor-odd', 'Odd');
-                    $hook->add_filter('quiz_livequizmonitor-odd', 'Again');
+                    $hook->add_filter('quiz_livequizmonitor', 'position', 'Position');
+                    $hook->add_filter('quiz_livequizmonitor', 'position', 'Again');
                 },
-                "Live quiz monitor filter 'quiz_livequizmonitor-odd' is already declared",
+                "Live quiz monitor filter 'quiz_livequizmonitor-position' is already declared",
             ],
-            'filter without group' => [
-                static fn(declare_filters $hook) => $hook->add_filter('local_fixturetwo-even', 'Even'),
-                "Live quiz monitor filter 'local_fixturetwo-even' has no group",
+            'option name with a space' => [
+                static function (declare_filters $hook): void {
+                    $hook->add_filter('quiz_livequizmonitor', 'room', 'Room');
+                    $hook->add_filter_option('quiz_livequizmonitor', 'room', 'Room 3', 'Room 3');
+                },
+                "Invalid name 'Room 3' for a live quiz monitor filter option, use letters and digits only",
+            ],
+            'option of a filter that is not declared' => [
+                static fn(declare_filters $hook) => $hook->add_filter_option('quiz_livequizmonitor', 'position', 'odd', 'Odd'),
+                "Live quiz monitor filter 'quiz_livequizmonitor-position' is not declared, declare it before its options",
+            ],
+            'duplicate option' => [
+                static function (declare_filters $hook): void {
+                    $hook->add_filter('quiz_livequizmonitor', 'position', 'Position');
+                    $hook->add_filter_option('quiz_livequizmonitor', 'position', 'odd', 'Odd');
+                    $hook->add_filter_option('quiz_livequizmonitor', 'position', 'odd', 'Again');
+                },
+                "Live quiz monitor filter 'quiz_livequizmonitor-position' already has an option 'odd'",
             ],
         ];
     }
@@ -214,32 +245,5 @@ final class declare_filters_test extends advanced_testcase {
         $this->expectException(\coding_exception::class);
         $this->expectExceptionMessage($message);
         $misuse($hook);
-    }
-
-    /**
-     * Declaring a dropped group or filter again is still a programming error.
-     */
-    public function test_dropped_declarations_cannot_be_repeated(): void {
-        $hook = $this->create_hook();
-        $hook->add_filter_group('quiz_livequizmonitor', 'Fixture filters');
-        $hook->add_filter('quiz_livequizmonitor-empty', '');
-        $this->assertDebuggingCalledCount(1);
-
-        $this->expectException(\coding_exception::class);
-        $this->expectExceptionMessage("Live quiz monitor filter 'quiz_livequizmonitor-empty' is already declared");
-        $hook->add_filter('quiz_livequizmonitor-empty', 'Label');
-    }
-
-    /**
-     * A second group for a component whose first group was dropped is still a programming error.
-     */
-    public function test_dropped_group_cannot_be_repeated(): void {
-        $hook = $this->create_hook();
-        $hook->add_filter_group('quiz_livequizmonitor', '');
-        $this->assertDebuggingCalledCount(1);
-
-        $this->expectException(\coding_exception::class);
-        $this->expectExceptionMessage("Live quiz monitor filter group 'quiz_livequizmonitor' is already declared");
-        $hook->add_filter_group('quiz_livequizmonitor', 'Label');
     }
 }

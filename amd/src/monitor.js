@@ -43,7 +43,7 @@ import {showUnblockModal} from 'quiz_livequizmonitor/unblock_confirm_modal';
 const POLL_INTERVAL_MS = 5000;
 
 /** Format of extension column ids added by other plugins: "<component>-<name>". */
-const EXTENSION_COLUMN_PATTERN = /^[a-z][a-z0-9_]*-[a-z0-9]+$/;
+const EXTENSION_COLUMN_PATTERN = /^[a-z][a-z0-9_]*-[a-zA-Z0-9]+$/;
 
 /** Sort rank of each status: in progress, idle, not started, then completed. */
 const STATUS_SORT_RANK = {
@@ -106,8 +106,7 @@ class MonitorComponent extends BaseComponent {
             SEARCHINPUT: '[data-action="search"]',
             FILTERCHIP: '.livequizmonitor-filter-toolbar [data-action="filter-status"]',
             FILTERFLAG: '.livequizmonitor-filter-toolbar [data-action="filter-flag"]',
-            EXTENSIONFILTER: '.livequizmonitor-filter-toolbar [data-action="filter-extension"]',
-            EXTENSIONFILTERALL: '.livequizmonitor-filter-toolbar [data-action="filter-extension-all"]',
+            FILTEROPTION: '.livequizmonitor-filter-toolbar [data-action="filter-option"]',
             CLEARFILTERS: '[data-action="clear-filters"]',
             FILTEREMPTY: '[data-region="filter-empty"]',
             STUDENTTABLE: '[data-region="student-table"]',
@@ -245,7 +244,7 @@ class MonitorComponent extends BaseComponent {
             {watch: 'meta.canviewoverrides:updated', handler: this.renderFilterToolbar},
             // Counts change, and a selected filter that is no longer declared was removed from the
             // selection, which fires no event of its own: re-apply all filters.
-            {watch: 'meta.extensionfiltergroups:updated', handler: this.afterFilterChange},
+            {watch: 'meta.filterdefinitions:updated', handler: this.afterFilterChange},
         ];
     }
 
@@ -576,7 +575,7 @@ class MonitorComponent extends BaseComponent {
 
         this.addEventListener(this.element, 'click', this.handleFilterClick);
         this.addEventListener(this.element, 'click', this.handleFlagFilterClick);
-        this.addEventListener(this.element, 'click', this.handleExtensionFilterClick);
+        this.addEventListener(this.element, 'click', this.handleFilterOptionClick);
 
         const clearBtn = this.getElement(this.selectors.CLEARFILTERS);
         if (clearBtn) {
@@ -642,21 +641,17 @@ class MonitorComponent extends BaseComponent {
     }
 
     /**
-     * Delegate clicks on the filter buttons of other plugins and their "All" entries.
+     * Delegate clicks on the option buttons of filters, including their "All" entries.
      *
      * @param {Event} event
      */
-    handleExtensionFilterClick(event) {
-        const trigger = event.target.closest('[data-action="filter-extension"], [data-action="filter-extension-all"]');
+    handleFilterOptionClick(event) {
+        const trigger = event.target.closest(this.selectors.FILTEROPTION);
         if (!trigger || !this.element.contains(trigger)) {
             return;
         }
         event.preventDefault();
-        if (trigger.dataset.action === 'filter-extension-all') {
-            this.reactive.dispatch('clearExtensionFilterGroup', trigger.dataset.filterComponent);
-        } else {
-            this.reactive.dispatch('setExtensionFilter', trigger.dataset.filterId);
-        }
+        this.reactive.dispatch('setFilterOption', {filter: trigger.dataset.filter, option: trigger.dataset.option});
         this.afterFilterChange();
     }
 
@@ -1462,7 +1457,7 @@ class MonitorComponent extends BaseComponent {
             }
         });
 
-        this.renderExtensionFilters(state);
+        this.renderFilterOptions(state);
 
         this.element.querySelectorAll(this.selectors.SUMMARYTILE).forEach((tile) => {
             const status = tile.dataset.status;
@@ -1486,39 +1481,27 @@ class MonitorComponent extends BaseComponent {
     }
 
     /**
-     * Sync pressed state and counts of the filter buttons of other plugins.
+     * Sync pressed state and counts of the option buttons of filters.
      *
-     * The buttons are rendered once on page load; filters that are no longer declared keep their
+     * The buttons are rendered once on page load; options that are no longer declared keep their
      * button until the page is reloaded and show a count of 0.
      *
      * @param {object} state Monitor state
      */
-    renderExtensionFilters(state) {
-        const selected = new Set(state.meta?.filters?.extension ?? []);
+    renderFilterOptions(state) {
+        const selected = state.meta?.filters?.selected ?? {};
         const counts = new Map();
-        (state.meta?.extensionfiltergroups ?? []).forEach((group) => {
-            (group.filters ?? []).forEach((filter) => counts.set(filter.id, filter.count));
+        (state.meta?.filterdefinitions ?? []).forEach((filter) => {
+            (filter.options ?? []).forEach((option) => counts.set(`${filter.id}/${option.id}`, option.count));
         });
 
-        this.element.querySelectorAll(this.selectors.EXTENSIONFILTER).forEach((button) => {
-            const id = button.dataset.filterId;
-            this.setFilterButtonPressed(button, selected.has(id));
-            const countEl = button.querySelector(`[data-filter-count="${id}"]`);
+        this.element.querySelectorAll(this.selectors.FILTEROPTION).forEach((button) => {
+            const {filter, option} = button.dataset;
+            // "All" (empty option) is pressed when no option of its filter is selected.
+            this.setFilterButtonPressed(button, option ? selected[filter] === option : !selected[filter]);
+            const countEl = button.querySelector('[data-filter-count]');
             if (countEl) {
-                countEl.textContent = counts.get(id) ?? 0;
-            }
-        });
-
-        this.element.querySelectorAll(this.selectors.EXTENSIONFILTERALL).forEach((button) => {
-            // "All" is pressed when no filter of its own group is selected.
-            const group = button.closest('[data-extension-group]');
-            const ids = [...(group?.querySelectorAll('[data-action="filter-extension"]') ?? [])]
-                .map((filterbutton) => filterbutton.dataset.filterId);
-            this.setFilterButtonPressed(button, !ids.some((id) => selected.has(id)));
-            // Every group has an "All" count, so look it up inside the button of this group.
-            const countEl = button.querySelector('[data-filter-count="extension-all"]');
-            if (countEl) {
-                countEl.textContent = state.meta?.totalstudents ?? 0;
+                countEl.textContent = option ? counts.get(`${filter}/${option}`) ?? 0 : state.meta?.totalstudents ?? 0;
             }
         });
     }
@@ -1536,7 +1519,8 @@ class MonitorComponent extends BaseComponent {
         const hasCohort = state?.meta?.hasstudents;
         const filters = state?.meta?.filters ?? {search: '', status: 'all'};
         const hasActiveFilter = filters.search !== '' || filters.status !== 'all'
-            || (filters.extension ?? []).length > 0;
+            || filters.nooverride || filters.useroverride || filters.groupoverride
+            || Object.keys(filters.selected ?? {}).length > 0;
         const visible = countVisible(state?.students ?? [], filters);
         const showEmpty = hasCohort && hasActiveFilter && visible === 0;
 

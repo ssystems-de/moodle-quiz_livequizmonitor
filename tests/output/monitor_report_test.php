@@ -290,20 +290,19 @@ final class monitor_report_test extends advanced_testcase {
     }
 
     /**
-     * Each filter group of other plugins is exported for the toolbar, with "All" selected.
+     * Each filter of other plugins is exported as a toolbar group, with "All" first and selected.
      */
-    public function test_export_extension_filter_groups(): void {
+    public function test_export_filter_groups(): void {
         $this->resetAfterTest();
         $state = $this->get_state_with_students();
-        $this->assertSame([], $this->export($state)['filter']['extensionfiltergroups']);
+        $this->assertSame([], $this->export($state)['filter']['filtergroups']);
 
-        $state->extensionfiltergroups = [
+        $state->filters = [
             [
-                'component' => 'local_sebstatus',
-                'label' => 'Safe Exam Browser',
-                'filters' => [
-                    ['id' => 'local_sebstatus-lowbattery', 'label' => 'Low battery', 'iconkey' => 'i/warning',
-                        'iconcomponent' => 'moodle', 'count' => 2],
+                'id' => 'local_sebstatus-battery',
+                'label' => 'Battery',
+                'options' => [
+                    ['id' => 'low', 'label' => 'Low', 'iconkey' => 'i/warning', 'iconcomponent' => 'moodle', 'count' => 2],
                 ],
             ],
         ];
@@ -311,29 +310,58 @@ final class monitor_report_test extends advanced_testcase {
 
         $this->assertSame([
             [
-                'component' => 'local_sebstatus',
-                'label' => 'Safe Exam Browser',
-                'filters' => [
-                    ['id' => 'local_sebstatus-lowbattery', 'label' => 'Low battery', 'iconkey' => 'i/warning',
-                        'iconcomponent' => 'moodle', 'count' => 2],
-                ],
+                'id' => 'local_sebstatus-battery',
+                'label' => 'Battery',
                 'labelsep' => get_string('labelsep', 'langconfig'),
                 'alllabel' => get_string('filter:all', 'quiz_livequizmonitor'),
                 'allcount' => $state->totalstudents,
+                'options' => [
+                    ['filter' => 'local_sebstatus-battery', 'id' => 'low', 'label' => 'Low', 'iconkey' => 'i/warning',
+                        'iconcomponent' => 'moodle', 'count' => 2],
+                ],
             ],
-        ], $context['filter']['extensionfiltergroups']);
+        ], $context['filter']['filtergroups']);
 
-        // The group is rendered after the overrides group, with "All" pressed.
+        // The group is rendered after the overrides group, with "All" first and pressed.
         global $PAGE;
         $html = $PAGE->get_renderer('quiz_livequizmonitor')->render_from_template(
             'quiz_livequizmonitor/filter_toolbar',
             $context
         );
-        $this->assertStringContainsString('data-extension-group="local_sebstatus"', $html);
-        $this->assertStringContainsString('data-filter-id="local_sebstatus-lowbattery"', $html);
-        $this->assertGreaterThan(strpos($html, 'data-filter-group="overrides"'), strpos($html, 'data-extension-group'));
+        $this->assertStringContainsString('data-filter-group="local_sebstatus-battery"', $html);
+        $this->assertGreaterThan(
+            strpos($html, 'data-filter-group="overrides"'),
+            strpos($html, 'data-filter-group="local_sebstatus-battery"')
+        );
+        $all = strpos($html, 'data-option=""');
+        $low = strpos($html, 'data-option="low"');
+        $this->assertNotFalse($all);
+        $this->assertGreaterThan($all, $low);
         $this->assertMatchesRegularExpression(
-            '/data-action="filter-extension-all"\s+data-filter-component="local_sebstatus"\s+aria-pressed="true"/',
+            '/data-filter="local_sebstatus-battery"\s+data-option=""\s+aria-pressed="true"/',
+            $html
+        );
+        $this->assertMatchesRegularExpression(
+            '/data-filter="local_sebstatus-battery"\s+data-option="low"\s+aria-pressed="false"/',
+            $html
+        );
+    }
+
+    /**
+     * The search field is labelled "Search", because it finds more than names.
+     */
+    public function test_search_label(): void {
+        $this->resetAfterTest();
+        $context = $this->export($this->get_state_with_students());
+
+        global $PAGE;
+        $html = $PAGE->get_renderer('quiz_livequizmonitor')->render_from_template(
+            'quiz_livequizmonitor/filter_toolbar',
+            $context
+        );
+        $this->assertSame(get_string('filter:searchlabel', 'quiz_livequizmonitor'), $context['filter']['searchlabel']);
+        $this->assertMatchesRegularExpression(
+            '/id="livequizmonitor-filter-group-search-label">\s*' . preg_quote($context['filter']['searchlabel'], '/') . '/',
             $html
         );
     }

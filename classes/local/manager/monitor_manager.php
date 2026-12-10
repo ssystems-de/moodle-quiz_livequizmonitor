@@ -38,6 +38,7 @@ use mod_quiz\quiz_settings;
 use quiz_livequizmonitor\hook\declare_filters;
 use quiz_livequizmonitor\hook\extend_rows;
 use quiz_livequizmonitor\local\column_helper;
+use quiz_livequizmonitor\local\extension_id;
 use stdClass;
 
 /**
@@ -235,7 +236,7 @@ class monitor_manager {
         // Let other plugins add columns, row highlights, row actions and filters. This runs before
         // the sort, so rows can be sorted by extension columns like by built-in ones.
         $extensioncolumns = [];
-        $extensionfiltergroups = [];
+        $filterdefinitions = [];
         if ($withextensions) {
             // Filters are declared first, on every state build: extend_rows needs them to check the
             // matches, and the declaration is cheap because it gets no student data.
@@ -255,10 +256,10 @@ class monitor_manager {
                 $row->extensioncells = array_values($cells[$row->userid] ?? []);
                 $row->highlight = $highlights[$row->userid] ?? '';
                 $row->extensionactions = $actions[$row->userid] ?? [];
-                $row->extensionfilters = $matches[$row->userid] ?? [];
+                $row->filtermatches = $matches[$row->userid] ?? [];
                 $row->searchtext = self::add_extension_searchtext($row->searchtext, $row->extensioncells);
             }
-            $extensionfiltergroups = self::count_filter_matches($filters->get_filter_groups(), $rows);
+            $filterdefinitions = self::count_filter_matches($filters->get_filters(), $rows);
         }
 
         self::sort_student_rows($rows, $sortcolumn, $sortdirection);
@@ -368,7 +369,7 @@ class monitor_manager {
             'useroverridecount' => $useroverridecount,
             'groupoverridecount' => $groupoverridecount,
             'extensioncolumns' => $extensioncolumns,
-            'extensionfiltergroups' => $extensionfiltergroups,
+            'filters' => $filterdefinitions,
         ];
 
         return $state;
@@ -819,7 +820,7 @@ class monitor_manager {
             'extensioncells' => [],
             'highlight' => '',
             'extensionactions' => [],
-            'extensionfilters' => [],
+            'filtermatches' => [],
         ];
     }
 
@@ -927,31 +928,33 @@ class monitor_manager {
     }
 
     /**
-     * Add the number of matching students to each declared filter.
+     * Add the number of matching students to each option of the declared filters.
      *
-     * Each count only considers that one filter, independent of the other filters the user
+     * Each count only considers that one option, independent of the other filters the user
      * selected, like the counts of the built-in filters.
      *
-     * @param array[] $groups Filter groups from declare_filters::get_filter_groups().
-     * @param stdClass[] $rows Student rows with extensionfilters.
-     * @return array[] The groups, with 'count' added to each filter.
+     * @param array[] $filters Filters from declare_filters::get_filters().
+     * @param stdClass[] $rows Student rows with filtermatches.
+     * @return array[] The filters, with 'count' added to each option.
      */
-    protected static function count_filter_matches(array $groups, array $rows): array {
+    protected static function count_filter_matches(array $filters, array $rows): array {
         $counts = [];
         foreach ($rows as $row) {
-            foreach ($row->extensionfilters as $id) {
-                $counts[$id] = ($counts[$id] ?? 0) + 1;
+            foreach ($row->filtermatches as $match) {
+                foreach ($match['options'] as $option) {
+                    $counts[$match['filter']][$option] = ($counts[$match['filter']][$option] ?? 0) + 1;
+                }
             }
         }
 
-        foreach ($groups as &$group) {
-            foreach ($group['filters'] as &$filter) {
-                $filter['count'] = $counts[$filter['id']] ?? 0;
+        foreach ($filters as &$filter) {
+            foreach ($filter['options'] as &$option) {
+                $option['count'] = $counts[$filter['id']][$option['id']] ?? 0;
             }
-            unset($filter);
+            unset($option);
         }
-        unset($group);
-        return $groups;
+        unset($filter);
+        return $filters;
     }
 
     /**
@@ -974,7 +977,7 @@ class monitor_manager {
     ): void {
         // Sanity check on incoming values.
         $sortdirection = $sortdirection === 'desc' ? 'desc' : 'asc';
-        if (!isset(self::SORT_FIELDS[$sortcolumn]) && !column_helper::is_extension_column_id($sortcolumn)) {
+        if (!isset(self::SORT_FIELDS[$sortcolumn]) && !extension_id::is_valid($sortcolumn)) {
             $sortcolumn = 'status';
         }
 

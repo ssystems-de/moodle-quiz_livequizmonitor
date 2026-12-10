@@ -39,7 +39,7 @@ use quiz_livequizmonitor\hook\extend_rows;
  * the hooks (see README).
  */
 class behat_hook_callbacks {
-    /** @var string Second component, to test filter groups of two plugins. */
+    /** @var string Second component, to test filters of two plugins. */
     protected const SECOND_COMPONENT = 'local_fixturetwo';
 
     /**
@@ -52,8 +52,8 @@ class behat_hook_callbacks {
     }
 
     /**
-     * Whether the scenario changed the plugin data: then the filter "Odd position" matches every
-     * student, the filter "No match" is not declared and the column shows "Changed N".
+     * Whether the scenario changed the plugin data: then the option "Odd position" matches every
+     * student, the option "No match" is not declared and the column shows "Changed N".
      *
      * @return bool
      */
@@ -62,7 +62,8 @@ class behat_hook_callbacks {
     }
 
     /**
-     * Declare the filter groups "Fixture filters" and "Second fixture".
+     * Declare the filters "Fixture position" and "Fixture last" of this plugin, and "Second fixture"
+     * of a second plugin.
      *
      * @param declare_filters $hook Hook.
      */
@@ -71,21 +72,24 @@ class behat_hook_callbacks {
             return;
         }
 
-        $hook->add_filter_group('quiz_livequizmonitor', 'Fixture filters');
-        $hook->add_filter('quiz_livequizmonitor-first', 'First student');
-        $hook->add_filter('quiz_livequizmonitor-odd', 'Odd position', new pix_icon('i/flagged', ''));
+        $hook->add_filter('quiz_livequizmonitor', 'position', 'Fixture position');
+        $hook->add_filter_option('quiz_livequizmonitor', 'position', 'first', 'First student');
+        $hook->add_filter_option('quiz_livequizmonitor', 'position', 'odd', 'Odd position', new pix_icon('i/flagged', ''));
         if (!self::is_changed()) {
-            $hook->add_filter('quiz_livequizmonitor-none', 'No match');
+            $hook->add_filter_option('quiz_livequizmonitor', 'position', 'none', 'No match');
         }
 
-        $hook->add_filter_group(self::SECOND_COMPONENT, 'Second fixture');
-        $hook->add_filter(self::SECOND_COMPONENT . '-even', 'Even position');
+        $hook->add_filter('quiz_livequizmonitor', 'last', 'Fixture last');
+        $hook->add_filter_option('quiz_livequizmonitor', 'last', 'last', 'Last student');
+
+        $hook->add_filter(self::SECOND_COMPONENT, 'parity', 'Second fixture');
+        $hook->add_filter_option(self::SECOND_COMPONENT, 'parity', 'even', 'Even position');
     }
 
     /**
      * Add the column "Fixture value" with the student's position by name as value, highlight the
      * first student by name as warning and add a link to their profile, opening in a new tab.
-     * Mark the students matching the declared filters by their position.
+     * Mark the students matching the declared options by their position.
      *
      * @param extend_rows $hook Hook.
      */
@@ -98,27 +102,29 @@ class behat_hook_callbacks {
         $students = array_values($hook->get_student_rows());
         usort($students, static fn($a, $b): int => strcmp($a->fullname, $b->fullname));
 
-        $hook->add_column('quiz_livequizmonitor-fixture', 'Fixture value');
+        $hook->add_column('quiz_livequizmonitor', 'fixture', 'Fixture value');
         $text = self::is_changed() ? 'Changed ' : 'Value ';
         foreach ($students as $index => $student) {
             $position = $index + 1;
-            $hook->set_value('quiz_livequizmonitor-fixture', $student->userid, $text . $position, $position);
+            $hook->set_value('quiz_livequizmonitor', 'fixture', $student->userid, $text . $position, $position);
         }
 
-        // Only match filters that are declared for this quiz, as a plugin with per-quiz filters must.
-        $filters = $hook->get_filters();
-        $matches = [
-            'quiz_livequizmonitor-first' => static fn(int $position): bool => $position === 1,
-            'quiz_livequizmonitor-odd' => static fn(int $position): bool => self::is_changed() || $position % 2 === 1,
-            self::SECOND_COMPONENT . '-even' => static fn(int $position): bool => $position % 2 === 0,
+        $count = count($students);
+        $changed = self::is_changed();
+        $matchers = [
+            ['quiz_livequizmonitor', 'position', 'first', static fn(int $position): bool => $position === 1],
+            ['quiz_livequizmonitor', 'position', 'odd', static fn(int $position): bool => $changed || $position % 2 === 1],
+            ['quiz_livequizmonitor', 'last', 'last', static fn(int $position): bool => $position === $count],
+            [self::SECOND_COMPONENT, 'parity', 'even', static fn(int $position): bool => $position % 2 === 0],
         ];
-        foreach ($matches as $id => $matcher) {
-            if (!isset($filters[$id])) {
+        foreach ($matchers as [$component, $filter, $option, $matcher]) {
+            // Only match filters that are declared for this quiz, as a plugin with per-quiz filters must.
+            if (!$hook->has_filter($component, $filter)) {
                 continue;
             }
             foreach ($students as $index => $student) {
                 if ($matcher($index + 1)) {
-                    $hook->add_filter_match($id, $student->userid);
+                    $hook->add_filter_match($component, $filter, $option, $student->userid);
                 }
             }
         }

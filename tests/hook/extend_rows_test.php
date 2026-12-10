@@ -155,13 +155,13 @@ final class extend_rows_test extends advanced_testcase {
         $state = $this->get_state();
 
         $this->assertSame([], $state->extensioncolumns);
-        $this->assertSame([], $state->extensionfiltergroups);
+        $this->assertSame([], $state->filters);
         $this->assertCount(3, $state->students);
         foreach ($state->students as $row) {
             $this->assertSame([], $row->extensioncells);
             $this->assertSame('', $row->highlight);
             $this->assertSame([], $row->extensionactions);
-            $this->assertSame([], $row->extensionfilters);
+            $this->assertSame([], $row->filtermatches);
         }
     }
 
@@ -308,19 +308,19 @@ final class extend_rows_test extends advanced_testcase {
     }
 
     /**
-     * Columns are kept in registration order; columns without a label are dropped with debugging.
+     * Columns are kept in registration order; a column without a label shows its name, with debugging.
      */
     public function test_column_registration(): void {
         $this->create_quiz_with_students();
         extension_callbacks::$config[self::FIRST] = [
             'columns' => [
-                ['quiz_livequizmonitor-fixture', 'Fixture', false],
-                ['quiz_livequizmonitor-empty', '  ', false],
-                ['quiz_livequizmonitor-second', 'Second', true],
+                ['quiz_livequizmonitor', 'fixture', 'Fixture', false],
+                ['quiz_livequizmonitor', 'empty', '  ', false],
+                ['quiz_livequizmonitor', 'second', 'Second', true],
             ],
         ];
         extension_callbacks::$config[self::SECOND] = [
-            'columns' => [['local_fixturetwo-fixture', 'Other plugin', false]],
+            'columns' => [['local_fixturetwo', 'fixture', 'Other plugin', false]],
         ];
 
         $state = $this->get_state();
@@ -328,32 +328,31 @@ final class extend_rows_test extends advanced_testcase {
 
         $this->assertSame([
             ['id' => 'quiz_livequizmonitor-fixture', 'label' => 'Fixture', 'defaulthidden' => false],
+            ['id' => 'quiz_livequizmonitor-empty', 'label' => 'empty', 'defaulthidden' => false],
             ['id' => 'quiz_livequizmonitor-second', 'label' => 'Second', 'defaulthidden' => true],
             ['id' => 'local_fixturetwo-fixture', 'label' => 'Other plugin', 'defaulthidden' => false],
         ], $state->extensioncolumns);
     }
 
     /**
-     * Values for a column dropped because of an empty label are ignored without another message.
+     * A column without a label is shown with its name, and its values are kept.
      */
-    public function test_values_for_dropped_column_are_ignored(): void {
+    public function test_column_without_label_shows_name(): void {
         $this->create_quiz_with_students();
         $anna = (int) $this->students[0]->id;
         $hook = $this->create_hook();
 
-        $hook->add_column('quiz_livequizmonitor-empty', '');
-        $this->assertDebuggingCalledCount(1);
+        $hook->add_column('quiz_livequizmonitor', 'empty', '');
+        $this->assertDebuggingCalled(
+            "Live quiz monitor column 'quiz_livequizmonitor-empty' has no label, its name is shown instead"
+        );
 
-        $hook->set_value('quiz_livequizmonitor-empty', $anna, 'x');
-        $hook->set_html_value('quiz_livequizmonitor-empty', $anna, '<b>x</b>');
-        $this->assertDebuggingNotCalled();
-        $this->assertSame([], $hook->get_columns());
-        $this->assertSame([], $hook->get_extension_cells());
-
-        // Registering the dropped column again is still a programming error.
-        $this->expectException(\coding_exception::class);
-        $this->expectExceptionMessage("Live quiz monitor column 'quiz_livequizmonitor-empty' is already registered");
-        $hook->add_column('quiz_livequizmonitor-empty', 'Label');
+        $hook->set_value('quiz_livequizmonitor', 'empty', $anna, 'x');
+        $this->assertSame(
+            [['id' => 'quiz_livequizmonitor-empty', 'label' => 'empty', 'defaulthidden' => false]],
+            $hook->get_columns()
+        );
+        $this->assertSame('x', $hook->get_extension_cells()[$anna]['quiz_livequizmonitor-empty']['display']);
     }
 
     /**
@@ -364,30 +363,35 @@ final class extend_rows_test extends advanced_testcase {
     public static function programming_error_provider(): array {
         return [
             'invalid column name' => [
-                static fn(extend_rows $hook, int $userid) => $hook->add_column('quiz_livequizmonitor-Bad', 'Bad'),
-                "Invalid live quiz monitor column id 'quiz_livequizmonitor-Bad'",
+                static fn(extend_rows $hook, int $userid) => $hook->add_column('quiz_livequizmonitor', 'R1.01', 'Bad'),
+                "Invalid name 'R1.01' for a live quiz monitor column, use letters and digits only",
             ],
-            'column without component' => [
-                static fn(extend_rows $hook, int $userid) => $hook->add_column('fixture', 'Fixture'),
-                "Invalid live quiz monitor column id 'fixture'",
+            'invalid component' => [
+                static fn(extend_rows $hook, int $userid) => $hook->add_column('Local_Bad', 'fixture', 'Fixture'),
+                "Invalid component 'Local_Bad' for a live quiz monitor column",
             ],
-            'column id with a trailing newline' => [
-                static fn(extend_rows $hook, int $userid) => $hook->add_column("quiz_livequizmonitor-fixture\n", 'Fixture'),
-                "Invalid live quiz monitor column id 'quiz_livequizmonitor-fixture",
+            'column name with a trailing newline' => [
+                static fn(extend_rows $hook, int $userid) => $hook->add_column('quiz_livequizmonitor', "fixture\n", 'Fixture'),
+                "Invalid name 'fixture",
             ],
             'duplicate column' => [
                 static function (extend_rows $hook, int $userid): void {
-                    $hook->add_column('quiz_livequizmonitor-fixture', 'Fixture');
-                    $hook->add_column('quiz_livequizmonitor-fixture', 'Duplicate');
+                    $hook->add_column('quiz_livequizmonitor', 'fixture', 'Fixture');
+                    $hook->add_column('quiz_livequizmonitor', 'fixture', 'Duplicate');
                 },
                 "Live quiz monitor column 'quiz_livequizmonitor-fixture' is already registered",
             ],
             'text value for unregistered column' => [
-                static fn(extend_rows $hook, int $userid) => $hook->set_value('quiz_livequizmonitor-unknown', $userid, 'x'),
+                static fn(extend_rows $hook, int $userid) => $hook->set_value('quiz_livequizmonitor', 'unknown', $userid, 'x'),
                 "Live quiz monitor column 'quiz_livequizmonitor-unknown' is not registered",
             ],
             'html value for unregistered column' => [
-                static fn(extend_rows $hook, int $userid) => $hook->set_html_value('quiz_livequizmonitor-unknown', $userid, 'x'),
+                static fn(extend_rows $hook, int $userid) => $hook->set_html_value(
+                    'quiz_livequizmonitor',
+                    'unknown',
+                    $userid,
+                    'x',
+                ),
                 "Live quiz monitor column 'quiz_livequizmonitor-unknown' is not registered",
             ],
             'unknown severity' => [
@@ -399,12 +403,26 @@ final class extend_rows_test extends advanced_testcase {
                 "Unknown live quiz monitor row severity 'critical'",
             ],
             'match for an undeclared filter' => [
-                static fn(extend_rows $hook, int $userid) => $hook->add_filter_match('quiz_livequizmonitor-odd', $userid),
-                "Live quiz monitor filter 'quiz_livequizmonitor-odd' is not declared",
+                static fn(extend_rows $hook, int $userid) => $hook->add_filter_match(
+                    'quiz_livequizmonitor',
+                    'position',
+                    'odd',
+                    $userid,
+                ),
+                "Live quiz monitor filter 'quiz_livequizmonitor-position' is not declared",
             ],
             'match for an undeclared filter and a user not shown' => [
-                static fn(extend_rows $hook, int $userid) => $hook->add_filter_match('quiz_livequizmonitor-odd', $userid + 1000),
-                "Live quiz monitor filter 'quiz_livequizmonitor-odd' is not declared",
+                static fn(extend_rows $hook, int $userid) => $hook->add_filter_match(
+                    'quiz_livequizmonitor',
+                    'position',
+                    'odd',
+                    $userid + 1000,
+                ),
+                "Live quiz monitor filter 'quiz_livequizmonitor-position' is not declared",
+            ],
+            'match with an invalid component' => [
+                static fn(extend_rows $hook, int $userid) => $hook->add_filter_match('Local_Bad', 'position', 'odd', $userid),
+                "Invalid component 'Local_Bad' for a live quiz monitor filter",
             ],
         ];
     }
@@ -431,7 +449,7 @@ final class extend_rows_test extends advanced_testcase {
     public function test_programming_error_reaches_monitor(): void {
         $this->create_quiz_with_students();
         extension_callbacks::$config[self::FIRST] = [
-            'values' => [['quiz_livequizmonitor-unknown', (int) $this->students[0]->id, 'x', null, false]],
+            'values' => [['quiz_livequizmonitor', 'unknown', (int) $this->students[0]->id, 'x', null, false]],
         ];
 
         $this->expectException(\coding_exception::class);
@@ -446,10 +464,10 @@ final class extend_rows_test extends advanced_testcase {
         $this->create_quiz_with_students();
         [$anna, $bert] = [(int) $this->students[0]->id, (int) $this->students[1]->id];
         extension_callbacks::$config[self::FIRST] = [
-            'columns' => [['quiz_livequizmonitor-fixture', 'Fixture', false]],
+            'columns' => [['quiz_livequizmonitor', 'fixture', 'Fixture', false]],
             'values' => [
-                ['quiz_livequizmonitor-fixture', $anna, '<b>bold</b>', null, false],
-                ['quiz_livequizmonitor-fixture', $bert, '<b onclick="alert(1)">bold</b><script>alert(2)</script>', null, true],
+                ['quiz_livequizmonitor', 'fixture', $anna, '<b>bold</b>', null, false],
+                ['quiz_livequizmonitor', 'fixture', $bert, '<b onclick="alert(1)">bold</b><script>alert(2)</script>', null, true],
             ],
         ];
 
@@ -471,8 +489,8 @@ final class extend_rows_test extends advanced_testcase {
         $this->create_quiz_with_students();
         $outsider = $this->getDataGenerator()->create_user();
         extension_callbacks::$config[self::FIRST] = [
-            'columns' => [['quiz_livequizmonitor-fixture', 'Fixture', false]],
-            'values' => [['quiz_livequizmonitor-fixture', (int) $outsider->id, 'x', null, false]],
+            'columns' => [['quiz_livequizmonitor', 'fixture', 'Fixture', false]],
+            'values' => [['quiz_livequizmonitor', 'fixture', (int) $outsider->id, 'x', null, false]],
         ];
 
         $state = $this->get_state();
@@ -490,10 +508,10 @@ final class extend_rows_test extends advanced_testcase {
         $this->create_quiz_with_students();
         [$anna, $bert, $carl] = array_map(static fn($student): int => (int) $student->id, $this->students);
         extension_callbacks::$config[self::FIRST] = [
-            'columns' => [['quiz_livequizmonitor-fixture', 'Fixture', false]],
+            'columns' => [['quiz_livequizmonitor', 'fixture', 'Fixture', false]],
             'values' => [
-                ['quiz_livequizmonitor-fixture', $anna, 'ten', 10, false],
-                ['quiz_livequizmonitor-fixture', $bert, 'nine', 9, false],
+                ['quiz_livequizmonitor', 'fixture', $anna, 'ten', 10, false],
+                ['quiz_livequizmonitor', 'fixture', $bert, 'nine', 9, false],
             ],
         ];
 
@@ -511,11 +529,11 @@ final class extend_rows_test extends advanced_testcase {
         $this->create_quiz_with_students();
         [$anna, $bert, $carl] = array_map(static fn($student): int => (int) $student->id, $this->students);
         extension_callbacks::$config[self::FIRST] = [
-            'columns' => [['quiz_livequizmonitor-fixture', 'Fixture', false]],
+            'columns' => [['quiz_livequizmonitor', 'fixture', 'Fixture', false]],
             'values' => [
-                ['quiz_livequizmonitor-fixture', $anna, 'Zebra', null, false],
-                ['quiz_livequizmonitor-fixture', $bert, '<i>apple</i>', null, true],
-                ['quiz_livequizmonitor-fixture', $carl, 'Mango', null, false],
+                ['quiz_livequizmonitor', 'fixture', $anna, 'Zebra', null, false],
+                ['quiz_livequizmonitor', 'fixture', $bert, '<i>apple</i>', null, true],
+                ['quiz_livequizmonitor', 'fixture', $carl, 'Mango', null, false],
             ],
         ];
 
@@ -585,16 +603,20 @@ final class extend_rows_test extends advanced_testcase {
     }
 
     /**
-     * Declare the fixture filters: two in the first component, one in the second.
+     * Declare the fixture filters: "position" and "last" in the first component, "parity" in the second.
      */
     private function declare_fixture_filters(): void {
-        extension_callbacks::$config[self::FIRST]['groups'] = [[self::FIRST, 'Fixture filters']];
         extension_callbacks::$config[self::FIRST]['filters'] = [
-            ['quiz_livequizmonitor-odd', 'Odd', true],
-            ['quiz_livequizmonitor-none', 'None', false],
+            [self::FIRST, 'position', 'Position'],
+            [self::FIRST, 'last', 'Last'],
         ];
-        extension_callbacks::$config[self::SECOND]['groups'] = [[self::SECOND, 'Second plugin']];
-        extension_callbacks::$config[self::SECOND]['filters'] = [['local_fixturetwo-even', 'Even', false]];
+        extension_callbacks::$config[self::FIRST]['options'] = [
+            [self::FIRST, 'position', 'odd', 'Odd', true],
+            [self::FIRST, 'position', 'none', 'None', false],
+            [self::FIRST, 'last', 'last', 'Last student', false],
+        ];
+        extension_callbacks::$config[self::SECOND]['filters'] = [[self::SECOND, 'parity', 'Parity']];
+        extension_callbacks::$config[self::SECOND]['options'] = [[self::SECOND, 'parity', 'even', 'Even', false]];
     }
 
     /**
@@ -612,109 +634,121 @@ final class extend_rows_test extends advanced_testcase {
     }
 
     /**
-     * extend_rows hands out the declared filters, and none without a declaration.
+     * extend_rows reports the declared filters, and none without a declaration.
      */
-    public function test_get_filters(): void {
+    public function test_has_filter(): void {
         $this->create_quiz_with_students();
-        $this->assertSame([], $this->create_hook()->get_filters());
+        $this->assertFalse($this->create_hook()->has_filter(self::FIRST, 'position'));
 
         $filters = new declare_filters($this->course, $this->cm, $this->quiz);
-        $filters->add_filter_group(self::FIRST, 'Fixture filters');
-        $filters->add_filter('quiz_livequizmonitor-odd', 'Odd');
+        $filters->add_filter(self::FIRST, 'position', 'Position');
         $hook = new extend_rows($this->course, $this->cm, $this->quiz, 0, [], $filters);
 
-        $this->assertSame(
-            ['quiz_livequizmonitor-odd' => ['id' => 'quiz_livequizmonitor-odd', 'label' => 'Odd']],
-            $hook->get_filters()
-        );
+        $this->assertTrue($hook->has_filter(self::FIRST, 'position'));
+        $this->assertFalse($hook->has_filter(self::FIRST, 'other'));
+        $this->assertFalse($hook->has_filter(self::SECOND, 'position'));
     }
 
     /**
-     * Matches are stored per row in declaration order, and each filter counts its own matches (FR-013).
+     * Matches are stored per row, and each option counts its own matches (FR-013).
      */
     public function test_filter_matches_and_counts(): void {
         $this->create_quiz_with_students();
         [$anna, $bert, $carl] = array_map(static fn($student): int => (int) $student->id, $this->students);
         $this->declare_fixture_filters();
-        // Matched against the declaration order: "none" is declared after "odd", but never matched.
-        extension_callbacks::$config[self::SECOND]['matches'] = [['local_fixturetwo-even', $bert]];
+        extension_callbacks::$config[self::SECOND]['matches'] = [[self::SECOND, 'parity', 'even', $bert]];
         extension_callbacks::$config[self::FIRST]['matches'] = [
-            ['quiz_livequizmonitor-odd', $carl],
-            ['quiz_livequizmonitor-odd', $anna],
+            [self::FIRST, 'position', 'odd', $carl],
+            [self::FIRST, 'position', 'odd', $anna],
+            [self::FIRST, 'last', 'last', $carl],
         ];
 
         $state = $this->get_state();
         $rows = $this->rows_by_userid($state);
 
-        $this->assertSame(['quiz_livequizmonitor-odd'], $rows[$anna]->extensionfilters);
-        $this->assertSame(['local_fixturetwo-even'], $rows[$bert]->extensionfilters);
-        $this->assertSame(['quiz_livequizmonitor-odd'], $rows[$carl]->extensionfilters);
+        $this->assertSame([['filter' => 'quiz_livequizmonitor-position', 'options' => ['odd']]], $rows[$anna]->filtermatches);
+        $this->assertSame([['filter' => 'local_fixturetwo-parity', 'options' => ['even']]], $rows[$bert]->filtermatches);
+        $this->assertSame([
+            ['filter' => 'quiz_livequizmonitor-position', 'options' => ['odd']],
+            ['filter' => 'quiz_livequizmonitor-last', 'options' => ['last']],
+        ], $rows[$carl]->filtermatches);
         $this->assertSame([
             [
-                'component' => self::FIRST,
-                'label' => 'Fixture filters',
-                'filters' => [
-                    ['id' => 'quiz_livequizmonitor-odd', 'label' => 'Odd', 'iconkey' => 'i/warning',
-                        'iconcomponent' => 'moodle', 'count' => 2],
-                    ['id' => 'quiz_livequizmonitor-none', 'label' => 'None', 'iconkey' => '',
-                        'iconcomponent' => '', 'count' => 0],
+                'id' => 'quiz_livequizmonitor-position',
+                'label' => 'Position',
+                'options' => [
+                    ['id' => 'odd', 'label' => 'Odd', 'iconkey' => 'i/warning', 'iconcomponent' => 'moodle', 'count' => 2],
+                    ['id' => 'none', 'label' => 'None', 'iconkey' => '', 'iconcomponent' => '', 'count' => 0],
                 ],
             ],
             [
-                'component' => self::SECOND,
-                'label' => 'Second plugin',
-                'filters' => [
-                    ['id' => 'local_fixturetwo-even', 'label' => 'Even', 'iconkey' => '', 'iconcomponent' => '',
-                        'count' => 1],
+                'id' => 'quiz_livequizmonitor-last',
+                'label' => 'Last',
+                'options' => [
+                    ['id' => 'last', 'label' => 'Last student', 'iconkey' => '', 'iconcomponent' => '', 'count' => 1],
                 ],
             ],
-        ], $state->extensionfiltergroups);
+            [
+                'id' => 'local_fixturetwo-parity',
+                'label' => 'Parity',
+                'options' => [
+                    ['id' => 'even', 'label' => 'Even', 'iconkey' => '', 'iconcomponent' => '', 'count' => 1],
+                ],
+            ],
+        ], $state->filters);
     }
 
     /**
-     * A plugin may match filters of other plugins; one student may match several filters.
+     * A plugin may match filters of other plugins; a student may match several options, also of one filter.
      */
     public function test_filter_matches_in_declaration_order(): void {
         $this->create_quiz_with_students();
         $anna = (int) $this->students[0]->id;
         $this->declare_fixture_filters();
         extension_callbacks::$config[self::SECOND]['matches'] = [
-            ['local_fixturetwo-even', $anna],
-            ['quiz_livequizmonitor-none', $anna],
-            ['quiz_livequizmonitor-odd', $anna],
+            [self::SECOND, 'parity', 'even', $anna],
+            [self::FIRST, 'last', 'last', $anna],
+            [self::FIRST, 'position', 'none', $anna],
+            [self::FIRST, 'position', 'odd', $anna],
         ];
 
         $rows = $this->rows_by_userid($this->get_state());
 
-        $this->assertSame(
-            ['quiz_livequizmonitor-odd', 'quiz_livequizmonitor-none', 'local_fixturetwo-even'],
-            $rows[$anna]->extensionfilters
-        );
+        $this->assertSame([
+            ['filter' => 'quiz_livequizmonitor-position', 'options' => ['odd', 'none']],
+            ['filter' => 'quiz_livequizmonitor-last', 'options' => ['last']],
+            ['filter' => 'local_fixturetwo-parity', 'options' => ['even']],
+        ], $rows[$anna]->filtermatches);
     }
 
     /**
-     * Matches for dropped filters, for users not shown and duplicate matches are ignored silently.
+     * Matches for users not shown and duplicate matches are ignored silently; a match for an option
+     * that is not declared is ignored with debugging, because options often come from data.
      */
-    public function test_silent_filter_matches(): void {
+    public function test_ignored_filter_matches(): void {
         $this->create_quiz_with_students();
         $anna = (int) $this->students[0]->id;
         $outsider = (int) $this->getDataGenerator()->create_user()->id;
         $this->declare_fixture_filters();
-        extension_callbacks::$config[self::FIRST]['filters'][] = ['quiz_livequizmonitor-empty', '', false];
         extension_callbacks::$config[self::FIRST]['matches'] = [
-            ['quiz_livequizmonitor-empty', $anna],
-            ['quiz_livequizmonitor-odd', $outsider],
-            ['quiz_livequizmonitor-odd', $anna],
-            ['quiz_livequizmonitor-odd', $anna],
+            [self::FIRST, 'position', 'odd', $outsider],
+            [self::FIRST, 'position', 'unknown', $outsider],
+            [self::FIRST, 'position', 'odd', $anna],
+            [self::FIRST, 'position', 'odd', $anna],
+            [self::FIRST, 'position', 'unknown', $anna],
         ];
 
         $state = $this->get_state();
-        // Only the empty label triggers debugging.
-        $this->assertDebuggingCalledCount(1);
+        $this->assertDebuggingCalled(
+            "Live quiz monitor filter 'quiz_livequizmonitor-position' has no option 'unknown', the match is ignored"
+        );
 
-        $this->assertSame(['quiz_livequizmonitor-odd'], $this->rows_by_userid($state)[$anna]->extensionfilters);
-        $this->assertSame(1, $state->extensionfiltergroups[0]['filters'][0]['count']);
-        $this->assertCount(2, $state->extensionfiltergroups[0]['filters']);
+        $this->assertSame(
+            [['filter' => 'quiz_livequizmonitor-position', 'options' => ['odd']]],
+            $this->rows_by_userid($state)[$anna]->filtermatches
+        );
+        $this->assertSame(1, $state->filters[0]['options'][0]['count']);
+        $this->assertCount(2, $state->filters[0]['options']);
     }
 
     /**
@@ -722,10 +756,10 @@ final class extend_rows_test extends advanced_testcase {
      */
     public function test_undeclared_filter_match_reaches_monitor(): void {
         $this->create_quiz_with_students();
-        extension_callbacks::$config[self::FIRST]['matches'] = [['quiz_livequizmonitor-odd', (int) $this->students[0]->id]];
+        extension_callbacks::$config[self::FIRST]['matches'] = [[self::FIRST, 'position', 'odd', (int) $this->students[0]->id]];
 
         $this->expectException(\coding_exception::class);
-        $this->expectExceptionMessage("Live quiz monitor filter 'quiz_livequizmonitor-odd' is not declared");
+        $this->expectExceptionMessage("Live quiz monitor filter 'quiz_livequizmonitor-position' is not declared");
         $this->get_state();
     }
 
@@ -736,23 +770,21 @@ final class extend_rows_test extends advanced_testcase {
         $this->create_quiz_with_students();
         [$anna, $bert] = [(int) $this->students[0]->id, (int) $this->students[1]->id];
         $this->declare_fixture_filters();
-        extension_callbacks::$config[self::FIRST]['matches'] = [['quiz_livequizmonitor-odd', $anna]];
+        extension_callbacks::$config[self::FIRST]['matches'] = [[self::FIRST, 'position', 'odd', $anna]];
 
         $first = $this->get_state();
-        $this->assertSame(1, $first->extensionfiltergroups[0]['filters'][0]['count']);
+        $this->assertSame(1, $first->filters[0]['options'][0]['count']);
 
-        // The data changes: Bert matches too, and "none" is no longer declared.
-        extension_callbacks::$config[self::FIRST]['filters'] = [['quiz_livequizmonitor-odd', 'Odd', true]];
-        extension_callbacks::$config[self::FIRST]['matches'][] = ['quiz_livequizmonitor-odd', $bert];
+        // The data changes: Bert matches too, "none" is no longer declared, and "last" has no options.
+        extension_callbacks::$config[self::FIRST]['options'] = [[self::FIRST, 'position', 'odd', 'Odd', true]];
+        extension_callbacks::$config[self::FIRST]['matches'][] = [self::FIRST, 'position', 'odd', $bert];
         $second = $this->get_state();
 
         $rows = $this->rows_by_userid($second);
-        $this->assertSame(['quiz_livequizmonitor-odd'], $rows[$bert]->extensionfilters);
-        $this->assertSame(2, $second->extensionfiltergroups[0]['filters'][0]['count']);
-        $this->assertSame(
-            ['quiz_livequizmonitor-odd'],
-            array_column($second->extensionfiltergroups[0]['filters'], 'id')
-        );
+        $this->assertSame([['filter' => 'quiz_livequizmonitor-position', 'options' => ['odd']]], $rows[$bert]->filtermatches);
+        $this->assertSame(2, $second->filters[0]['options'][0]['count']);
+        $this->assertSame(['odd'], array_column($second->filters[0]['options'], 'id'));
+        $this->assertSame(['quiz_livequizmonitor-position', 'local_fixturetwo-parity'], array_column($second->filters, 'id'));
     }
 
     /**
@@ -764,9 +796,9 @@ final class extend_rows_test extends advanced_testcase {
 
         $state = monitor_manager::get_state($this->course, $this->cm, $this->quiz, 0, 'status', 'asc', false);
 
-        $this->assertSame([], $state->extensionfiltergroups);
+        $this->assertSame([], $state->filters);
         foreach ($state->students as $row) {
-            $this->assertSame([], $row->extensionfilters);
+            $this->assertSame([], $row->filtermatches);
         }
         $this->assertSame([], extension_callbacks::$calls);
     }
@@ -780,13 +812,13 @@ final class extend_rows_test extends advanced_testcase {
         $before = $this->rows_by_userid($this->get_state());
         extension_callbacks::$config[self::FIRST] = [
             'columns' => [
-                ['quiz_livequizmonitor-device', 'Device', true],
-                ['quiz_livequizmonitor-room', 'Room', false],
+                ['quiz_livequizmonitor', 'device', 'Device', true],
+                ['quiz_livequizmonitor', 'room', 'Room', false],
             ],
             'values' => [
-                ['quiz_livequizmonitor-device', $anna, '<b>Lab-PC-17</b>', 424242, true],
-                ['quiz_livequizmonitor-room', $anna, 'Room B', null, false],
-                ['quiz_livequizmonitor-room', $bert, '', null, false],
+                ['quiz_livequizmonitor', 'device', $anna, '<b>Lab-PC-17</b>', 424242, true],
+                ['quiz_livequizmonitor', 'room', $anna, 'Room B', null, false],
+                ['quiz_livequizmonitor', 'room', $bert, '', null, false],
             ],
         ];
 
@@ -811,12 +843,12 @@ final class extend_rows_test extends advanced_testcase {
         $this->assertSame($plain, $this->rows_by_userid($this->get_state())[$anna]->searchtext);
 
         extension_callbacks::$config[self::FIRST] = [
-            'columns' => [['quiz_livequizmonitor-device', 'Device', false]],
-            'values' => [['quiz_livequizmonitor-device', $anna, 'Lab-PC-17', null, false]],
+            'columns' => [['quiz_livequizmonitor', 'device', 'Device', false]],
+            'values' => [['quiz_livequizmonitor', 'device', $anna, 'Lab-PC-17', null, false]],
         ];
         $this->assertSame($plain . ' lab-pc-17', $this->rows_by_userid($this->get_state())[$anna]->searchtext);
 
-        extension_callbacks::$config[self::FIRST]['values'] = [['quiz_livequizmonitor-device', $anna, 'Lab-PC-18', null, false]];
+        extension_callbacks::$config[self::FIRST]['values'] = [['quiz_livequizmonitor', 'device', $anna, 'Lab-PC-18', null, false]];
         $searchtext = $this->rows_by_userid($this->get_state())[$anna]->searchtext;
         $this->assertStringContainsString('lab-pc-18', $searchtext);
         $this->assertStringNotContainsString('lab-pc-17', $searchtext);

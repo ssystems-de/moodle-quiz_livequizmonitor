@@ -176,9 +176,14 @@ class get_monitor_state extends external_api {
                 ]),
                 'Row actions added by other plugins'
             ),
-            'extensionfilters' => new external_multiple_structure(
-                new external_value(PARAM_ALPHANUMEXT, 'Filter id'),
-                'Filters from other plugins that the student matches'
+            'filtermatches' => new external_multiple_structure(
+                new external_single_structure([
+                    'filter' => new external_value(PARAM_ALPHANUMEXT, 'Filter id'),
+                    'options' => new external_multiple_structure(
+                        new external_value(PARAM_ALPHANUM, 'Option id')
+                    ),
+                ]),
+                'Filter options the student matches'
             ),
         ]);
 
@@ -217,21 +222,21 @@ class get_monitor_state extends external_api {
                 ]),
                 'Columns added by other plugins'
             ),
-            'extensionfiltergroups' => new external_multiple_structure(
+            'filters' => new external_multiple_structure(
                 new external_single_structure([
-                    'component' => new external_value(PARAM_ALPHANUMEXT, 'Component of the plugin'),
-                    'label' => new external_value(PARAM_RAW, 'Group label'),
-                    'filters' => new external_multiple_structure(
+                    'id' => new external_value(PARAM_ALPHANUMEXT, 'Filter id'),
+                    'label' => new external_value(PARAM_RAW, 'Filter label'),
+                    'options' => new external_multiple_structure(
                         new external_single_structure([
-                            'id' => new external_value(PARAM_ALPHANUMEXT, 'Filter id'),
-                            'label' => new external_value(PARAM_RAW, 'Filter label'),
+                            'id' => new external_value(PARAM_ALPHANUM, 'Option id'),
+                            'label' => new external_value(PARAM_RAW, 'Option label'),
                             'iconkey' => new external_value(PARAM_RAW, 'Pix icon key, empty for none'),
                             'iconcomponent' => new external_value(PARAM_COMPONENT, 'Pix icon component, empty for none'),
-                            'count' => new external_value(PARAM_INT, 'Students matching this filter'),
+                            'count' => new external_value(PARAM_INT, 'Students matching this option'),
                         ])
                     ),
                 ]),
-                'Filter groups declared by other plugins'
+                'Filters declared by other plugins'
             ),
             'sortcolumn' => new external_value(PARAM_ALPHANUMEXT, 'Sort column'),
             'sortdirection' => new external_value(PARAM_ALPHA, 'Sort direction'),
@@ -280,7 +285,7 @@ class get_monitor_state extends external_api {
                 'extensioncells' => $row->extensioncells ?? [],
                 'highlight' => (string) ($row->highlight ?? ''),
                 'extensionactions' => $row->extensionactions ?? [],
-                'extensionfilters' => $row->extensionfilters ?? [],
+                'filtermatches' => $row->filtermatches ?? [],
             ];
             if ($row->attemptid !== null) {
                 $entry['attemptid'] = $row->attemptid;
@@ -326,7 +331,7 @@ class get_monitor_state extends external_api {
             ],
             'students' => $students,
             'extensioncolumns' => $state->extensioncolumns ?? [],
-            'extensionfiltergroups' => $state->extensionfiltergroups ?? [],
+            'filters' => $state->filters ?? [],
             'sortcolumn' => $state->sortcolumn,
             'sortdirection' => $state->sortdirection,
         ];
