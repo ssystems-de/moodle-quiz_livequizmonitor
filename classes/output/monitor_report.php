@@ -378,7 +378,7 @@ class monitor_report implements renderable, templatable {
             'filterslabel' => get_string('filter:filterslabel', 'quiz_livequizmonitor'),
             'labelsep' => get_string('labelsep', 'langconfig'),
             'resetalllabel' => get_string('filter:resetall', 'quiz_livequizmonitor'),
-            'namelabel' => get_string('filter:namelabel', 'quiz_livequizmonitor'),
+            'searchlabel' => get_string('filter:searchlabel', 'quiz_livequizmonitor'),
             'searchplaceholder' => get_string('filter:searchplaceholder', 'quiz_livequizmonitor'),
             'statuslabel' => get_string('filter:statuslabel', 'quiz_livequizmonitor'),
             'groupmenu' => $groupmenu,
@@ -429,6 +429,32 @@ class monitor_report implements renderable, templatable {
             'alloverridelabel' => get_string('filter:all', 'quiz_livequizmonitor'),
             'alloverridecount' => $state->totalstudents,
             'alloverrideactive' => true,
+            'filtergroups' => $this->export_filter_groups($state),
         ];
+    }
+
+    /**
+     * One toolbar group per filter of another plugin, see templates/filter_group.mustache.
+     *
+     * @param stdClass $state Monitor state.
+     * @return array[] One entry per filter; no option is selected on page load.
+     */
+    protected function export_filter_groups(stdClass $state): array {
+        $groups = [];
+        foreach ($state->filters ?? [] as $filter) {
+            $groups[] = [
+                'id' => $filter['id'],
+                'label' => $filter['label'],
+                'labelsep' => get_string('labelsep', 'langconfig'),
+                'alllabel' => get_string('filter:all', 'quiz_livequizmonitor'),
+                'allcount' => $state->totalstudents,
+                // The options need the filter id for their buttons.
+                'options' => array_map(
+                    static fn(array $option): array => ['filter' => $filter['id']] + $option,
+                    $filter['options']
+                ),
+            ];
+        }
+        return $groups;
     }
 }

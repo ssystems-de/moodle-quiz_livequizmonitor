@@ -27,16 +27,21 @@ namespace quiz_livequizmonitor\test;
 use core\output\pix_icon;
 use moodle_url;
 use quiz_livequizmonitor\hook\before_monitor_page_render;
+use quiz_livequizmonitor\hook\declare_filters;
 use quiz_livequizmonitor\hook\extend_rows;
 
 /**
  * Test callbacks that act like a plugin extending the monitor.
  *
  * Registered in db/hooks.php on Behat sites only, and inactive until a scenario sets
- * the config flag quiz_livequizmonitor/behatextensionfixture. The callbacks also serve as
- * a working example of the hooks (see README).
+ * the config flag quiz_livequizmonitor/behatextensionfixture. Setting the flag to 2 simulates
+ * changed plugin data (see is_changed()). The callbacks also serve as a working example of
+ * the hooks (see README).
  */
 class behat_hook_callbacks {
+    /** @var string Second component, to test filters of two plugins. */
+    protected const SECOND_COMPONENT = 'local_fixturetwo';
+
     /**
      * Whether the fixture is switched on for the current scenario.
      *
@@ -47,8 +52,44 @@ class behat_hook_callbacks {
     }
 
     /**
+     * Whether the scenario changed the plugin data: then the option "Odd position" matches every
+     * student, the option "No match" is not declared and the column shows "Changed N".
+     *
+     * @return bool
+     */
+    protected static function is_changed(): bool {
+        return (int) get_config('quiz_livequizmonitor', 'behatextensionfixture') === 2;
+    }
+
+    /**
+     * Declare the filters "Fixture position" and "Fixture last" of this plugin, and "Second fixture"
+     * of a second plugin.
+     *
+     * @param declare_filters $hook Hook.
+     */
+    public static function declare_filters(declare_filters $hook): void {
+        if (!self::is_enabled()) {
+            return;
+        }
+
+        $hook->add_filter('quiz_livequizmonitor', 'position', 'Fixture position');
+        $hook->add_filter_option('quiz_livequizmonitor', 'position', 'first', 'First student');
+        $hook->add_filter_option('quiz_livequizmonitor', 'position', 'odd', 'Odd position', new pix_icon('i/flagged', ''));
+        if (!self::is_changed()) {
+            $hook->add_filter_option('quiz_livequizmonitor', 'position', 'none', 'No match');
+        }
+
+        $hook->add_filter('quiz_livequizmonitor', 'last', 'Fixture last');
+        $hook->add_filter_option('quiz_livequizmonitor', 'last', 'last', 'Last student');
+
+        $hook->add_filter(self::SECOND_COMPONENT, 'parity', 'Second fixture');
+        $hook->add_filter_option(self::SECOND_COMPONENT, 'parity', 'even', 'Even position');
+    }
+
+    /**
      * Add the column "Fixture value" with the student's position by name as value, highlight the
      * first student by name as warning and add a link to their profile, opening in a new tab.
+     * Mark the students matching the declared options by their position.
      *
      * @param extend_rows $hook Hook.
      */
@@ -61,10 +102,31 @@ class behat_hook_callbacks {
         $students = array_values($hook->get_student_rows());
         usort($students, static fn($a, $b): int => strcmp($a->fullname, $b->fullname));
 
-        $hook->add_column('quiz_livequizmonitor-fixture', 'Fixture value');
+        $hook->add_column('quiz_livequizmonitor', 'fixture', 'Fixture value');
+        $text = self::is_changed() ? 'Changed ' : 'Value ';
         foreach ($students as $index => $student) {
             $position = $index + 1;
-            $hook->set_value('quiz_livequizmonitor-fixture', $student->userid, 'Value ' . $position, $position);
+            $hook->set_value('quiz_livequizmonitor', 'fixture', $student->userid, $text . $position, $position);
+        }
+
+        $count = count($students);
+        $changed = self::is_changed();
+        $matchers = [
+            ['quiz_livequizmonitor', 'position', 'first', static fn(int $position): bool => $position === 1],
+            ['quiz_livequizmonitor', 'position', 'odd', static fn(int $position): bool => $changed || $position % 2 === 1],
+            ['quiz_livequizmonitor', 'last', 'last', static fn(int $position): bool => $position === $count],
+            [self::SECOND_COMPONENT, 'parity', 'even', static fn(int $position): bool => $position % 2 === 0],
+        ];
+        foreach ($matchers as [$component, $filter, $option, $matcher]) {
+            // Only match filters that are declared for this quiz, as a plugin with per-quiz filters must.
+            if (!$hook->has_filter($component, $filter)) {
+                continue;
+            }
+            foreach ($students as $index => $student) {
+                if ($matcher($index + 1)) {
+                    $hook->add_filter_match($component, $filter, $option, $student->userid);
+                }
+            }
         }
 
         if ($students) {
