@@ -736,7 +736,7 @@ class monitor_manager {
                         $timeremaining = 0;
                         $timeremainingdisplay = get_string('timeup', 'quiz_livequizmonitor');
                     }
-                    if (self::is_attempt_idle($progress, $now)) {
+                    if (self::is_attempt_idle($attempt, $progress, $now)) {
                         $status = self::STATUS_IDLE;
                         $statuslabel = self::status_label($status);
                     }
@@ -831,14 +831,21 @@ class monitor_manager {
 
     /**
      * Check whether or not the given quiz attempt is idle,
-     * where "idle" means "no activity within the last 5 minutes".
+     * where "idle" means "no action within the last 5 minutes".
      *
+     * The last action is the later of the attempt's start time and its newest question step.
+     * The start time is needed because, since MDL-68806, a new attempt's first steps have
+     * a time of -1 until each question is first shown (see TIMECREATED_ON_FIRST_RENDER),
+     * so a student who has just started would otherwise read as idle.
+     *
+     * @param stdClass $attempt Quiz attempt record.
      * @param stdClass|null $progress Attempt progress from load_attempt_progress().
      * @param int $timenow Time stamp for the current time.
      * @return bool TRUE if the attempt is idle; otherwise FALSE.
      */
-    protected static function is_attempt_idle(?stdClass $progress, int $timenow): bool {
-        return ($progress->lastaction ?? 0) <= $timenow - self::IDLE_THRESHOLD_SECONDS;
+    protected static function is_attempt_idle(stdClass $attempt, ?stdClass $progress, int $timenow): bool {
+        $lastaction = max((int) ($attempt->timestart ?? 0), $progress->lastaction ?? 0);
+        return $lastaction <= $timenow - self::IDLE_THRESHOLD_SECONDS;
     }
 
     /**
