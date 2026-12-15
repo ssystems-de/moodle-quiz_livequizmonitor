@@ -43,7 +43,7 @@ import {showUnblockModal} from 'quiz_livequizmonitor/unblock_confirm_modal';
 const POLL_INTERVAL_MS = 5000;
 
 /** Format of extension column ids added by other plugins: "<component>-<name>". */
-const EXTENSION_COLUMN_PATTERN = /^[a-z][a-z0-9_]*-[a-z0-9]+$/;
+const EXTENSION_COLUMN_PATTERN = /^[a-z][a-z0-9_]*-[a-zA-Z0-9]+$/;
 
 /** Sort rank of each status: in progress, idle, not started, then completed. */
 const STATUS_SORT_RANK = {
@@ -106,6 +106,7 @@ class MonitorComponent extends BaseComponent {
             SEARCHINPUT: '[data-action="search"]',
             FILTERCHIP: '.livequizmonitor-filter-toolbar [data-action="filter-status"]',
             FILTERFLAG: '.livequizmonitor-filter-toolbar [data-action="filter-flag"]',
+            FILTEROPTION: '.livequizmonitor-filter-toolbar [data-action="filter-option"]',
             CLEARFILTERS: '[data-action="clear-filters"]',
             FILTEREMPTY: '[data-region="filter-empty"]',
             STUDENTTABLE: '[data-region="student-table"]',
@@ -241,6 +242,9 @@ class MonitorComponent extends BaseComponent {
             {watch: 'meta.useroverridecount:updated', handler: this.renderFilterToolbar},
             {watch: 'meta.groupoverridecount:updated', handler: this.renderFilterToolbar},
             {watch: 'meta.canviewoverrides:updated', handler: this.renderFilterToolbar},
+            // Counts change, and a selected filter that is no longer declared was removed from the
+            // selection, which fires no event of its own: re-apply all filters.
+            {watch: 'meta.filterdefinitions:updated', handler: this.afterFilterChange},
         ];
     }
 
@@ -571,6 +575,7 @@ class MonitorComponent extends BaseComponent {
 
         this.addEventListener(this.element, 'click', this.handleFilterClick);
         this.addEventListener(this.element, 'click', this.handleFlagFilterClick);
+        this.addEventListener(this.element, 'click', this.handleFilterOptionClick);
 
         const clearBtn = this.getElement(this.selectors.CLEARFILTERS);
         if (clearBtn) {
@@ -632,6 +637,21 @@ class MonitorComponent extends BaseComponent {
         }
         event.preventDefault();
         this.reactive.dispatch('setFlagFilter', flag);
+        this.afterFilterChange();
+    }
+
+    /**
+     * Delegate clicks on the option buttons of filters, including their "All" entries.
+     *
+     * @param {Event} event
+     */
+    handleFilterOptionClick(event) {
+        const trigger = event.target.closest(this.selectors.FILTEROPTION);
+        if (!trigger || !this.element.contains(trigger)) {
+            return;
+        }
+        event.preventDefault();
+        this.reactive.dispatch('setFilterOption', {filter: trigger.dataset.filter, option: trigger.dataset.option});
         this.afterFilterChange();
     }
 
@@ -1410,9 +1430,7 @@ class MonitorComponent extends BaseComponent {
             const status = chip.dataset.status;
             const isActive = status === activeStatus;
             chip.classList.remove('active', 'livequizmonitor-filter-chip', 'btn-sm');
-            chip.classList.toggle('btn-primary', isActive);
-            chip.classList.toggle('btn-outline-secondary', !isActive);
-            chip.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+            this.setFilterButtonPressed(chip, isActive);
             const countEl = chip.querySelector(`[data-filter-count="${status}"]`);
             if (countEl && status in counts) {
                 countEl.textContent = counts[status];
@@ -1430,9 +1448,7 @@ class MonitorComponent extends BaseComponent {
             const isActive = ALL_FLAGS[flag]
                 ? !ALL_FLAGS[flag].some((groupFlag) => state.meta?.filters?.[groupFlag])
                 : !!state.meta?.filters?.[flag];
-            flagbtn.classList.toggle('btn-primary', isActive);
-            flagbtn.classList.toggle('btn-outline-secondary', !isActive);
-            flagbtn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+            this.setFilterButtonPressed(flagbtn, isActive);
             if (flag in flagcounts) {
                 const countEl = flagbtn.querySelector(`[data-filter-count="${flag}"]`);
                 if (countEl) {
@@ -1441,12 +1457,52 @@ class MonitorComponent extends BaseComponent {
             }
         });
 
+        this.renderFilterOptions(state);
+
         this.element.querySelectorAll(this.selectors.SUMMARYTILE).forEach((tile) => {
             const status = tile.dataset.status;
             const isActive = status === activeStatus;
             tile.classList.remove('btn-primary', 'btn-outline-secondary');
             tile.classList.toggle('livequizmonitor-tile-active', isActive);
             tile.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        });
+    }
+
+    /**
+     * Show a filter button of the toolbar as selected or not, for sighted users and assistive technology.
+     *
+     * @param {HTMLElement} button Filter button
+     * @param {boolean} pressed Whether the filter is selected
+     */
+    setFilterButtonPressed(button, pressed) {
+        button.classList.toggle('btn-primary', pressed);
+        button.classList.toggle('btn-outline-secondary', !pressed);
+        button.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+    }
+
+    /**
+     * Sync pressed state and counts of the option buttons of filters.
+     *
+     * The buttons are rendered once on page load; options that are no longer declared keep their
+     * button until the page is reloaded and show a count of 0.
+     *
+     * @param {object} state Monitor state
+     */
+    renderFilterOptions(state) {
+        const selected = state.meta?.filters?.selected ?? {};
+        const counts = new Map();
+        (state.meta?.filterdefinitions ?? []).forEach((filter) => {
+            (filter.options ?? []).forEach((option) => counts.set(`${filter.id}/${option.id}`, option.count));
+        });
+
+        this.element.querySelectorAll(this.selectors.FILTEROPTION).forEach((button) => {
+            const {filter, option} = button.dataset;
+            // "All" (empty option) is pressed when no option of its filter is selected.
+            this.setFilterButtonPressed(button, option ? selected[filter] === option : !selected[filter]);
+            const countEl = button.querySelector('[data-filter-count]');
+            if (countEl) {
+                countEl.textContent = option ? counts.get(`${filter}/${option}`) ?? 0 : state.meta?.totalstudents ?? 0;
+            }
         });
     }
 
@@ -1462,7 +1518,9 @@ class MonitorComponent extends BaseComponent {
         const state = this.getState();
         const hasCohort = state?.meta?.hasstudents;
         const filters = state?.meta?.filters ?? {search: '', status: 'all'};
-        const hasActiveFilter = filters.search !== '' || filters.status !== 'all';
+        const hasActiveFilter = filters.search !== '' || filters.status !== 'all'
+            || filters.nooverride || filters.useroverride || filters.groupoverride
+            || Object.keys(filters.selected ?? {}).length > 0;
         const visible = countVisible(state?.students ?? [], filters);
         const showEmpty = hasCohort && hasActiveFilter && visible === 0;
 

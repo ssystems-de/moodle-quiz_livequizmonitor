@@ -35,8 +35,10 @@ use core_user\fields;
 use mod_quiz\access_manager;
 use mod_quiz\quiz_attempt;
 use mod_quiz\quiz_settings;
+use quiz_livequizmonitor\hook\declare_filters;
 use quiz_livequizmonitor\hook\extend_rows;
 use quiz_livequizmonitor\local\column_helper;
+use quiz_livequizmonitor\local\extension_id;
 use stdClass;
 
 /**
@@ -231,23 +233,33 @@ class monitor_manager {
             );
         }
 
-        // Let other plugins add columns, row highlights and row actions. This runs before the
-        // sort, so rows can be sorted by extension columns like by built-in ones.
+        // Let other plugins add columns, row highlights, row actions and filters. This runs before
+        // the sort, so rows can be sorted by extension columns like by built-in ones.
         $extensioncolumns = [];
+        $filterdefinitions = [];
         if ($withextensions) {
-            $hook = new extend_rows($course, $cm, $quiz, $groupid, $rows);
+            // Filters are declared first, on every state build: extend_rows needs them to check the
+            // matches, and the declaration is cheap because it gets no student data.
+            $filters = new declare_filters($course, $cm, $quiz);
+            \core\di::get(\core\hook\manager::class)->dispatch($filters);
+
+            $hook = new extend_rows($course, $cm, $quiz, $groupid, $rows, $filters);
             \core\di::get(\core\hook\manager::class)->dispatch($hook);
 
             $extensioncolumns = $hook->get_columns();
             $cells = $hook->get_extension_cells();
             $highlights = $hook->get_highlights();
             $actions = $hook->get_actions();
+            $matches = $hook->get_filter_matches();
             foreach ($rows as $row) {
                 // The web service and the templates expect a list.
                 $row->extensioncells = array_values($cells[$row->userid] ?? []);
                 $row->highlight = $highlights[$row->userid] ?? '';
                 $row->extensionactions = $actions[$row->userid] ?? [];
+                $row->filtermatches = $matches[$row->userid] ?? [];
+                $row->searchtext = self::add_extension_searchtext($row->searchtext, $row->extensioncells);
             }
+            $filterdefinitions = self::count_filter_matches($filters->get_filters(), $rows);
         }
 
         self::sort_student_rows($rows, $sortcolumn, $sortdirection);
@@ -357,6 +369,7 @@ class monitor_manager {
             'useroverridecount' => $useroverridecount,
             'groupoverridecount' => $groupoverridecount,
             'extensioncolumns' => $extensioncolumns,
+            'filters' => $filterdefinitions,
         ];
 
         return $state;
@@ -807,6 +820,7 @@ class monitor_manager {
             'extensioncells' => [],
             'highlight' => '',
             'extensionactions' => [],
+            'filtermatches' => [],
         ];
     }
 
@@ -893,6 +907,57 @@ class monitor_manager {
     }
 
     /**
+     * Add the visible text of a row's extension cells to its search text.
+     *
+     * Only the text the user sees is searched, not markup or sort values. Hidden columns are
+     * searched too, like the email when its column is hidden.
+     *
+     * @param string $searchtext Search text of the row (lowercase).
+     * @param array[] $cells Extension cells of the row.
+     * @return string
+     */
+    protected static function add_extension_searchtext(string $searchtext, array $cells): string {
+        $parts = [$searchtext];
+        foreach ($cells as $cell) {
+            $text = column_helper::plain_text($cell['display']);
+            if ($text !== '') {
+                $parts[] = $text;
+            }
+        }
+        return implode(' ', $parts);
+    }
+
+    /**
+     * Add the number of matching students to each option of the declared filters.
+     *
+     * Each count only considers that one option, independent of the other filters the user
+     * selected, like the counts of the built-in filters.
+     *
+     * @param array[] $filters Filters from declare_filters::get_filters().
+     * @param stdClass[] $rows Student rows with filtermatches.
+     * @return array[] The filters, with 'count' added to each option.
+     */
+    protected static function count_filter_matches(array $filters, array $rows): array {
+        $counts = [];
+        foreach ($rows as $row) {
+            foreach ($row->filtermatches as $match) {
+                foreach ($match['options'] as $option) {
+                    $counts[$match['filter']][$option] = ($counts[$match['filter']][$option] ?? 0) + 1;
+                }
+            }
+        }
+
+        foreach ($filters as &$filter) {
+            foreach ($filter['options'] as &$option) {
+                $option['count'] = $counts[$filter['id']][$option['id']] ?? 0;
+            }
+            unset($option);
+        }
+        unset($filter);
+        return $filters;
+    }
+
+    /**
      * Sort rows by the requested column and direction.
      *
      * Rows without a value for the column sort last in both directions. Ties are broken
@@ -912,7 +977,7 @@ class monitor_manager {
     ): void {
         // Sanity check on incoming values.
         $sortdirection = $sortdirection === 'desc' ? 'desc' : 'asc';
-        if (!isset(self::SORT_FIELDS[$sortcolumn]) && !column_helper::is_extension_column_id($sortcolumn)) {
+        if (!isset(self::SORT_FIELDS[$sortcolumn]) && !extension_id::is_valid($sortcolumn)) {
             $sortcolumn = 'status';
         }
 

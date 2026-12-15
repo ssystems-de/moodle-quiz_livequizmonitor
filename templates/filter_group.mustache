@@ -1,0 +1,62 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template quiz_livequizmonitor/filter_group
+
+    Toolbar group of one filter with its options, e.g. a filter of another plugin (hooks
+    quiz_livequizmonitor\hook\declare_filters and extend_rows). Included by filter_toolbar once per
+    filter. "All" comes first and clears the filter; one option can be selected, selecting it again
+    clears it. Filters combine with AND. The browser only updates the pressed state and the counts;
+    filters and options change after a page reload.
+
+    Example context (json):
+    {
+        "id": "local_sebstatus-battery",
+        "label": "Battery",
+        "labelsep": ": ",
+        "alllabel": "All",
+        "allcount": 12,
+        "options": [
+            {"filter": "local_sebstatus-battery", "id": "low", "label": "Low", "iconkey": "i/warning", "iconcomponent": "core", "count": 2},
+            {"filter": "local_sebstatus-battery", "id": "ok", "label": "OK", "iconkey": "", "iconcomponent": "", "count": 10}
+        ]
+    }
+}}
+<div class="livequizmonitor-filter-group" data-filter-group="{{id}}">
+    <span class="livequizmonitor-filter-group-label">{{label}}{{labelsep}}</span>
+    <div class="livequizmonitor-filter-group-controls">
+        <button type="button"
+                class="btn btn-primary"
+                data-action="filter-option"
+                data-filter="{{id}}"
+                data-option=""
+                aria-pressed="true">
+            {{alllabel}} (<span data-filter-count>{{allcount}}</span>)
+        </button>
+        {{#options}}
+        <button type="button"
+                class="btn btn-outline-secondary"
+                data-action="filter-option"
+                data-filter="{{filter}}"
+                data-option="{{id}}"
+                aria-pressed="false">
+            {{#iconkey}}{{#pix}}{{iconkey}}, {{iconcomponent}}{{/pix}}{{/iconkey}}
+            {{label}} (<span data-filter-count>{{count}}</span>)
+        </button>
+        {{/options}}
+    </div>
+</div>

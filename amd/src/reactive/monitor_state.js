@@ -101,6 +101,8 @@ export const createInitialState = () => ({
             nooverride: false,
             useroverride: false,
             groupoverride: false,
+            // Selected option per filter of other plugins (filter id => option id), combined with AND.
+            selected: {},
         },
         sortcolumn: 'status',
         sortdirection: 'asc',
@@ -116,10 +118,24 @@ export const createInitialState = () => ({
         canviewattempts: false,
         canviewlogs: false,
         extensioncolumns: [],
+        // Filters of other plugins with their options and counts; null until the first poll.
+        filterdefinitions: null,
     },
     summary: emptySummary(),
     students: [],
 });
+
+/**
+ * Whether an option of a filter is declared.
+ *
+ * @param {Array} definitions Filters from the monitor state (meta.filterdefinitions)
+ * @param {string} filter Filter id
+ * @param {string} option Option id
+ * @returns {boolean}
+ */
+export const isDeclaredOption = (definitions, filter, option) => (definitions ?? []).some(
+    (definition) => definition.id === filter && (definition.options ?? []).some((candidate) => candidate.id === option)
+);
 
 /**
  * Normalise API student rows for reactive StateMap (requires id).
@@ -131,6 +147,7 @@ const normaliseStudents = (students) => students.map((student) => ({
     extensioncells: [],
     highlight: '',
     extensionactions: [],
+    filtermatches: [],
     ...student,
     id: student.userid,
 }));
@@ -192,6 +209,16 @@ class MonitorMutations {
             stateManager.state.meta.groupoverridecount = payload.groupoverridecount;
         }
         stateManager.state.meta.extensioncolumns = payload.extensioncolumns ?? [];
+        stateManager.state.meta.filterdefinitions = payload.filters ?? [];
+
+        // A selected option that is no longer declared (e.g. the plugin was disabled) must not
+        // restrict the rows anymore. Its button stays until the page is reloaded.
+        const definitions = stateManager.state.meta.filterdefinitions;
+        const selected = stateManager.state.meta.filters.selected ?? {};
+        const declared = Object.entries(selected).filter(([filter, option]) => isDeclaredOption(definitions, filter, option));
+        if (declared.length !== Object.keys(selected).length) {
+            stateManager.state.meta.filters.selected = Object.fromEntries(declared);
+        }
 
         // Update summary buckets in place so watchers receive summary.<bucket>:updated events.
         ['notstarted', 'inprogress', 'idle', 'completed'].forEach((key) => {
@@ -314,6 +341,37 @@ class MonitorMutations {
     }
 
     /**
+     * Select an option of a filter, or clear the filter.
+     *
+     * Like the status filter, one option per filter can be selected: selecting an option replaces
+     * the selected option of the same filter, selecting it again clears the filter, and so does the
+     * "All" entry (empty option). Filters combine with AND.
+     *
+     * Before the first poll the filters are not known yet: the option is selected anyway, and
+     * refreshState removes it if the first poll does not declare it.
+     *
+     * @param {StateManager} stateManager
+     * @param {object} payload
+     * @param {string} payload.filter Filter id
+     * @param {string} payload.option Option id, empty for "All"
+     */
+    setFilterOption(stateManager, {filter, option}) {
+        const selected = {...(stateManager.state.meta.filters.selected ?? {})};
+        if (!option || selected[filter] === option) {
+            delete selected[filter];
+        } else if (stateManager.state.meta.filterdefinitions === null
+                || isDeclaredOption(stateManager.state.meta.filterdefinitions, filter, option)) {
+            selected[filter] = option;
+        } else {
+            return;
+        }
+        stateManager.setReadOnly(false);
+        // Assign a new object instead of changing the current one.
+        stateManager.state.meta.filters.selected = selected;
+        stateManager.setReadOnly(true);
+    }
+
+    /**
      * Reset search, status, and flag filters to defaults.
      *
      * @param {StateManager} stateManager
@@ -325,6 +383,7 @@ class MonitorMutations {
         stateManager.state.meta.filters.nooverride = false;
         stateManager.state.meta.filters.useroverride = false;
         stateManager.state.meta.filters.groupoverride = false;
+        stateManager.state.meta.filters.selected = {};
         stateManager.setReadOnly(true);
     }
 

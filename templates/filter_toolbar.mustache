@@ -2,7 +2,7 @@
     @template quiz_livequizmonitor/filter_toolbar
 
     Filter toolbar for the live quiz monitor, structured as labelled filter
-    groups (Name, Status, Overrides, ...) that wrap onto new lines as space
+    groups (Search, Status, Overrides, ...) that wrap onto new lines as space
     allows, similar to a ribbon/office-style toolbar. The Group filter is a
     planned future addition - the markup/CSS here is written so a new
     ".livequizmonitor-filter-group" can be added without further rework.
@@ -13,7 +13,7 @@
             "filterslabel": "Filters",
             "labelsep": ": ",
             "resetalllabel": "Reset all filters",
-            "namelabel": "Name",
+            "searchlabel": "Search",
             "groupmenu": "<div class='groupselector'><label for='groupmenu'>Separate groups</label> <select id='groupmenu'><option>All participants</option></select></div>",
             "searchplaceholder": "Search students",
             "statuslabel": "Status",
@@ -36,7 +36,19 @@
             "useroverrideactive": false,
             "groupoverridelabel": "Group",
             "groupoverridecount": 1,
-            "groupoverrideactive": false
+            "groupoverrideactive": false,
+            "filtergroups": [
+                {
+                    "id": "local_sebstatus-battery",
+                    "label": "Battery",
+                    "labelsep": ": ",
+                    "alllabel": "All",
+                    "allcount": 3,
+                    "options": [
+                        {"filter": "local_sebstatus-battery", "id": "low", "label": "Low", "iconkey": "", "iconcomponent": "", "count": 1}
+                    ]
+                }
+            ]
         }
     }
 }}
@@ -48,9 +60,9 @@
         </button>
     </div>
     <div class="livequizmonitor-filter-groups d-flex flex-wrap mx-1" role="toolbar" aria-label="{{filter.filterslabel}}">
-        <div class="livequizmonitor-filter-group" data-filter-group="name">
-            <span class="livequizmonitor-filter-group-label" id="livequizmonitor-filter-group-name-label">
-                {{filter.namelabel}}{{filter.labelsep}}
+        <div class="livequizmonitor-filter-group" data-filter-group="search">
+            <span class="livequizmonitor-filter-group-label" id="livequizmonitor-filter-group-search-label">
+                {{filter.searchlabel}}{{filter.labelsep}}
             </span>
             <div class="livequizmonitor-filter-group-controls">
                 <div class="livequizmonitor-search-card">
@@ -58,7 +70,7 @@
                            class="livequizmonitor-search-input"
                            data-action="search"
                            placeholder="{{filter.searchplaceholder}}"
-                           aria-labelledby="livequizmonitor-filter-group-name-label">
+                           aria-labelledby="livequizmonitor-filter-group-search-label">
                 </div>
             </div>
         </div>
@@ -118,5 +130,8 @@
             </div>
         </div>
         {{/filter.canviewoverrides}}
+        {{#filter.filtergroups}}
+        {{> quiz_livequizmonitor/filter_group}}
+        {{/filter.filtergroups}}
     </div>
 </div>

@@ -137,7 +137,9 @@ class get_monitor_state extends external_api {
             'timeremaining' => new external_value(PARAM_INT, 'Seconds remaining', VALUE_OPTIONAL),
             'timeremainingdisplay' => new external_value(PARAM_TEXT, 'Formatted time remaining'),
             'hastimer' => new external_value(PARAM_BOOL, 'Has countdown timer'),
-            'searchtext' => new external_value(PARAM_TEXT, 'Lowercase search haystack'),
+            // PARAM_RAW: the text of extension columns may contain "<" (e.g. "battery <20%"), which
+            // PARAM_TEXT rejects. The browser only searches in it, it is never shown.
+            'searchtext' => new external_value(PARAM_RAW, 'Lowercase search haystack'),
             'attemptendat' => new external_value(PARAM_INT, 'Attempt deadline timestamp', VALUE_OPTIONAL),
             'endtime' => new external_value(PARAM_INT, 'Attempt deadline timestamp, also for completed attempts', VALUE_OPTIONAL),
             'endtimedisplay' => new external_value(PARAM_TEXT, 'Formatted end time'),
@@ -164,13 +166,24 @@ class get_monitor_state extends external_api {
             'highlight' => new external_value(PARAM_ALPHA, 'Row highlight: empty, info, warning or danger'),
             'extensionactions' => new external_multiple_structure(
                 new external_single_structure([
-                    'label' => new external_value(PARAM_TEXT, 'Link text'),
+                    // Labels of other plugins are PARAM_RAW: they may contain "<", which PARAM_TEXT
+                    // rejects. The templates escape them.
+                    'label' => new external_value(PARAM_RAW, 'Link text'),
                     'url' => new external_value(PARAM_URL, 'Link target'),
                     'iconkey' => new external_value(PARAM_RAW, 'Pix icon key, empty for none'),
                     'iconcomponent' => new external_value(PARAM_COMPONENT, 'Pix icon component, empty for none'),
                     'newtab' => new external_value(PARAM_BOOL, 'Open in a new tab'),
                 ]),
                 'Row actions added by other plugins'
+            ),
+            'filtermatches' => new external_multiple_structure(
+                new external_single_structure([
+                    'filter' => new external_value(PARAM_ALPHANUMEXT, 'Filter id'),
+                    'options' => new external_multiple_structure(
+                        new external_value(PARAM_ALPHANUM, 'Option id')
+                    ),
+                ]),
+                'Filter options the student matches'
             ),
         ]);
 
@@ -204,10 +217,26 @@ class get_monitor_state extends external_api {
             'extensioncolumns' => new external_multiple_structure(
                 new external_single_structure([
                     'id' => new external_value(PARAM_ALPHANUMEXT, 'Extension column id'),
-                    'label' => new external_value(PARAM_TEXT, 'Column header'),
+                    'label' => new external_value(PARAM_RAW, 'Column header'),
                     'defaulthidden' => new external_value(PARAM_BOOL, 'Hidden until the user shows it'),
                 ]),
                 'Columns added by other plugins'
+            ),
+            'filters' => new external_multiple_structure(
+                new external_single_structure([
+                    'id' => new external_value(PARAM_ALPHANUMEXT, 'Filter id'),
+                    'label' => new external_value(PARAM_RAW, 'Filter label'),
+                    'options' => new external_multiple_structure(
+                        new external_single_structure([
+                            'id' => new external_value(PARAM_ALPHANUM, 'Option id'),
+                            'label' => new external_value(PARAM_RAW, 'Option label'),
+                            'iconkey' => new external_value(PARAM_RAW, 'Pix icon key, empty for none'),
+                            'iconcomponent' => new external_value(PARAM_COMPONENT, 'Pix icon component, empty for none'),
+                            'count' => new external_value(PARAM_INT, 'Students matching this option'),
+                        ])
+                    ),
+                ]),
+                'Filters declared by other plugins'
             ),
             'sortcolumn' => new external_value(PARAM_ALPHANUMEXT, 'Sort column'),
             'sortdirection' => new external_value(PARAM_ALPHA, 'Sort direction'),
@@ -256,6 +285,7 @@ class get_monitor_state extends external_api {
                 'extensioncells' => $row->extensioncells ?? [],
                 'highlight' => (string) ($row->highlight ?? ''),
                 'extensionactions' => $row->extensionactions ?? [],
+                'filtermatches' => $row->filtermatches ?? [],
             ];
             if ($row->attemptid !== null) {
                 $entry['attemptid'] = $row->attemptid;
@@ -301,6 +331,7 @@ class get_monitor_state extends external_api {
             ],
             'students' => $students,
             'extensioncolumns' => $state->extensioncolumns ?? [],
+            'filters' => $state->filters ?? [],
             'sortcolumn' => $state->sortcolumn,
             'sortdirection' => $state->sortdirection,
         ];

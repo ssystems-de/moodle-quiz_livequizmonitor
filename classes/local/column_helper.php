@@ -43,9 +43,6 @@ class column_helper {
     /** @var string Name of the user preference that stores default-hidden extension columns the user showed. */
     const SHOWN_PREFERENCE_NAME = 'quiz_livequizmonitor_showncolumns';
 
-    /** @var string Pattern of extension column ids: "<component>-<name>". */
-    const EXTENSION_COLUMN_PATTERN = '/^[a-z][a-z0-9_]*-[a-z0-9]+$/';
-
     /**
      * Ordered registry of columns known to the monitor table.
      *
@@ -88,13 +85,21 @@ class column_helper {
     }
 
     /**
-     * Whether the id has the format of an extension column id ("<component>-<name>").
+     * Visible plain text of an extension cell, lowercased, as used by the search.
      *
-     * @param string $columnid Column id.
-     * @return bool
+     * Markup is removed and entities are decoded, so only the text the user sees is searched. Line
+     * breaks and block elements separate words, and every run of whitespace, also non-breaking
+     * spaces, becomes one space: "17&nbsp;%" is found by "17 %".
+     *
+     * @param string $html Cell display HTML.
+     * @return string
      */
-    public static function is_extension_column_id(string $columnid): bool {
-        return (bool) preg_match(self::EXTENSION_COLUMN_PATTERN, $columnid);
+    public static function plain_text(string $html): string {
+        // Without this, "<div>Lab PC</div><div>Room 3</div>" would become "lab pcroom 3".
+        $html = preg_replace('~<(?:br|hr|/?(?:p|div|li|dt|dd|tr|td|th|h[1-6]|blockquote|pre))\b[^>]*>~i', ' ', $html);
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES, 'UTF-8');
+        $text = preg_replace('/[\s\x{00A0}\x{202F}]+/u', ' ', $text) ?? $text;
+        return \core_text::strtolower(trim($text));
     }
 
     /**
@@ -137,7 +142,7 @@ class column_helper {
     public static function get_shown_columns(int $userid = 0): array {
         return array_values(array_filter(
             self::read_preference(self::SHOWN_PREFERENCE_NAME, $userid),
-            static fn($columnid): bool => is_string($columnid) && self::is_extension_column_id($columnid)
+            static fn($columnid): bool => is_string($columnid) && extension_id::is_valid($columnid)
         ));
     }
 
@@ -159,7 +164,7 @@ class column_helper {
         $hidden = self::filter_valid_columns($hidden);
         $shown = array_values(array_unique(array_filter(
             $shown,
-            static fn($columnid): bool => is_string($columnid) && self::is_extension_column_id($columnid)
+            static fn($columnid): bool => is_string($columnid) && extension_id::is_valid($columnid)
         )));
 
         set_user_preference(self::PREFERENCE_NAME, json_encode(array_values($hidden)), $userid);
@@ -196,7 +201,7 @@ class column_helper {
 
         $valid = array_filter($columnids, function ($columnid) use ($toggleable): bool {
             return is_string($columnid)
-                && (in_array($columnid, $toggleable, true) || self::is_extension_column_id($columnid));
+                && (in_array($columnid, $toggleable, true) || extension_id::is_valid($columnid));
         });
 
         return array_values(array_unique($valid));

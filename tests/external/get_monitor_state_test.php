@@ -318,10 +318,10 @@ final class get_monitor_state_test extends advanced_testcase {
         $cm = get_coursemodule_from_instance('quiz', $quiz->id, $course->id, false, MUST_EXIST);
 
         \quiz_livequizmonitor\tests\extension_callbacks::$config['quiz_livequizmonitor'] = [
-            'columns' => [['quiz_livequizmonitor-fixture', 'Fixture', false]],
+            'columns' => [['quiz_livequizmonitor', 'fixture', 'Fixture', false]],
             'values' => [
-                ['quiz_livequizmonitor-fixture', (int) $first->id, 'two', 2, false],
-                ['quiz_livequizmonitor-fixture', (int) $second->id, 'one', 1, false],
+                ['quiz_livequizmonitor', 'fixture', (int) $first->id, 'two', 2, false],
+                ['quiz_livequizmonitor', 'fixture', (int) $second->id, 'one', 1, false],
             ],
             'highlights' => [[(int) $first->id, 'warning']],
             'actions' => [[(int) $first->id, 'Fixture action', '/user/profile.php', true, true]],
@@ -345,5 +345,113 @@ final class get_monitor_state_test extends advanced_testcase {
         $this->assertSame('Fixture action', $row['extensionactions'][0]['label']);
         $this->assertSame('', $result['students'][0]['highlight']);
         $this->assertSame([], $result['students'][0]['extensionactions']);
+    }
+
+    /**
+     * Declared filters with the counts of their options and the matches per student are part of the poll payload.
+     */
+    public function test_execute_includes_extension_filters(): void {
+        $this->resetAfterTest();
+        \quiz_livequizmonitor\tests\extension_callbacks::reset();
+        \core\di::set(\core\hook\manager::class, \core\hook\manager::phpunit_get_instance([
+            'quiz_livequizmonitor' => __DIR__ . '/../fixtures/extension_hooks.php',
+        ]));
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $first = $generator->create_and_enrol($course, 'student', ['firstname' => 'Anna']);
+        $second = $generator->create_and_enrol($course, 'student', ['firstname' => 'Bert']);
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $quiz = $generator->get_plugin_generator('mod_quiz')->create_instance(['course' => $course->id]);
+        $cm = get_coursemodule_from_instance('quiz', $quiz->id, $course->id, false, MUST_EXIST);
+
+        \quiz_livequizmonitor\tests\extension_callbacks::$config['quiz_livequizmonitor'] = [
+            'filters' => [['quiz_livequizmonitor', 'position', 'Position']],
+            'options' => [['quiz_livequizmonitor', 'position', 'odd', 'Odd', true]],
+            'matches' => [['quiz_livequizmonitor', 'position', 'odd', (int) $first->id]],
+        ];
+
+        $this->setUser($teacher);
+        $result = get_monitor_state::execute($cm->id, 0, 'status', 'asc');
+        $result = external_api::clean_returnvalue(get_monitor_state::execute_returns(), $result);
+
+        $this->assertSame([
+            [
+                'id' => 'quiz_livequizmonitor-position',
+                'label' => 'Position',
+                'options' => [
+                    ['id' => 'odd', 'label' => 'Odd', 'iconkey' => 'i/warning', 'iconcomponent' => 'moodle', 'count' => 1],
+                ],
+            ],
+        ], $result['filters']);
+        $bystudent = array_column($result['students'], null, 'userid');
+        $this->assertSame(
+            [['filter' => 'quiz_livequizmonitor-position', 'options' => ['odd']]],
+            $bystudent[$first->id]['filtermatches']
+        );
+        $this->assertSame([], $bystudent[$second->id]['filtermatches']);
+    }
+
+    /**
+     * Values and labels of other plugins may contain "<": the response validation accepts them.
+     *
+     * PARAM_TEXT rejects text like "<20%", so a single such value failed every poll.
+     */
+    public function test_execute_accepts_less_than_sign_in_extension_data(): void {
+        $this->resetAfterTest();
+        \quiz_livequizmonitor\tests\extension_callbacks::reset();
+        \core\di::set(\core\hook\manager::class, \core\hook\manager::phpunit_get_instance([
+            'quiz_livequizmonitor' => __DIR__ . '/../fixtures/extension_hooks.php',
+        ]));
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $student = $generator->create_and_enrol($course, 'student');
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $quiz = $generator->get_plugin_generator('mod_quiz')->create_instance(['course' => $course->id]);
+        $cm = get_coursemodule_from_instance('quiz', $quiz->id, $course->id, false, MUST_EXIST);
+
+        \quiz_livequizmonitor\tests\extension_callbacks::$config['quiz_livequizmonitor'] = [
+            'columns' => [['quiz_livequizmonitor', 'fixture', 'Signal <50%', false]],
+            'values' => [['quiz_livequizmonitor', 'fixture', (int) $student->id, 'Battery <20%', null, false]],
+            'actions' => [[(int) $student->id, 'Log <today>', '/user/profile.php', false, false]],
+            'filters' => [['quiz_livequizmonitor', 'battery', 'SEB <demo>']],
+            'options' => [['quiz_livequizmonitor', 'battery', 'low', 'Battery <20%', false]],
+            'matches' => [['quiz_livequizmonitor', 'battery', 'low', (int) $student->id]],
+        ];
+
+        $this->setUser($teacher);
+        $result = get_monitor_state::execute($cm->id, 0, 'status', 'asc');
+        $result = external_api::clean_returnvalue(get_monitor_state::execute_returns(), $result);
+
+        $this->assertSame('Signal <50%', $result['extensioncolumns'][0]['label']);
+        $this->assertSame('SEB <demo>', $result['filters'][0]['label']);
+        $this->assertSame('Battery <20%', $result['filters'][0]['options'][0]['label']);
+        $row = $result['students'][0];
+        $this->assertSame('Battery &lt;20%', $row['extensioncells'][0]['display']);
+        $this->assertStringEndsWith(' battery <20%', $row['searchtext']);
+        $this->assertSame('Log <today>', $row['extensionactions'][0]['label']);
+    }
+
+    /**
+     * Without callbacks the filter fields are empty lists.
+     */
+    public function test_execute_without_extension_filters(): void {
+        $this->resetAfterTest();
+        \core\di::set(\core\hook\manager::class, \core\hook\manager::phpunit_get_instance([]));
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $generator->create_and_enrol($course, 'student');
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $quiz = $generator->get_plugin_generator('mod_quiz')->create_instance(['course' => $course->id]);
+        $cm = get_coursemodule_from_instance('quiz', $quiz->id, $course->id, false, MUST_EXIST);
+
+        $this->setUser($teacher);
+        $result = get_monitor_state::execute($cm->id, 0, 'status', 'asc');
+        $result = external_api::clean_returnvalue(get_monitor_state::execute_returns(), $result);
+
+        $this->assertSame([], $result['filters']);
+        $this->assertSame([], $result['students'][0]['filtermatches']);
     }
 }
