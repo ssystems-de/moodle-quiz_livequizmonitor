@@ -25,6 +25,7 @@
 namespace quiz_livequizmonitor\output;
 
 use cm_info;
+use quiz_livequizmonitor\hook\declare_page_actions;
 use quiz_livequizmonitor\local\column_helper;
 use quiz_livequizmonitor\local\manager\extend_time_manager;
 use quiz_livequizmonitor\local\manager\monitor_manager;
@@ -57,6 +58,9 @@ class monitor_report implements renderable, templatable {
 
     /** @var stdClass|null Quiz record, loaded on demand. */
     protected $quiz = null;
+
+    /** @var array[]|null Actions for all students declared by other plugins, loaded on demand. */
+    protected $pageactions = null;
 
     /**
      * Constructor.
@@ -133,6 +137,23 @@ class monitor_report implements renderable, templatable {
     }
 
     /**
+     * Actions for all students that other plugins declare for the header.
+     *
+     * The hook is dispatched here and not with the monitor state, because the state is built on
+     * every poll. Themes that override the renderer get the actions as well.
+     *
+     * @return array[] See declare_page_actions::get_actions().
+     */
+    protected function get_page_actions(): array {
+        if ($this->pageactions === null) {
+            $hook = new declare_page_actions($this);
+            \core\di::get(\core\hook\manager::class)->dispatch($hook);
+            $this->pageactions = $hook->get_actions();
+        }
+        return $this->pageactions;
+    }
+
+    /**
      * Prepare the template context for quiz_livequizmonitor/monitor_page.
      *
      * @param renderer_base $output Renderer used to render the page.
@@ -186,6 +207,7 @@ class monitor_report implements renderable, templatable {
         }
 
         $tableheaders = $this->export_table_headers();
+        $pageactions = $this->get_page_actions();
 
         return [
             'quizname' => $state->quizname,
@@ -216,6 +238,8 @@ class monitor_report implements renderable, templatable {
             'showsebquitpasswordlabel' => get_string('showsebquitpassword:label', 'quiz_livequizmonitor'),
             'bulkextenddisabled' => ($inprogresscount + $idlecount) === 0,
             'bulkextendlabel' => get_string('extend:bulklabel', 'quiz_livequizmonitor'),
+            'pageactions' => $pageactions,
+            'haspageactions' => (bool) $pageactions,
             'extendrowlabel' => get_string('extend:rowaction', 'quiz_livequizmonitor'),
             'notesaddlabel' => get_string('notes:addlabel', 'quiz_livequizmonitor'),
             'noteseditlabel' => get_string('notes:editlabel', 'quiz_livequizmonitor'),

@@ -313,6 +313,41 @@ class behat_quiz_livequizmonitor extends behat_base {
     }
 
     /**
+     * Check the quiz and the group in the URL of an action for all students.
+     *
+     * The URL is checked instead of the page behind it: Moodle keeps the active group in the session, so
+     * a page with a group menu would show the right group even if the URL had none.
+     *
+     * @Then /^the page action "(?P<label>[^"]*)" should link to quiz "(?P<quizname>[^"]*)" and group "(?P<groupname>[^"]*)"$/
+     * @param string $label Label of the page action.
+     * @param string $quizname Quiz activity name.
+     * @param string $groupname Group name, or "All participants".
+     */
+    public function the_page_action_should_link_to(string $label, string $quizname, string $groupname): void {
+        global $DB;
+
+        $quiz = $DB->get_record('quiz', ['name' => $quizname], 'id, course', MUST_EXIST);
+        $cm = get_coursemodule_from_instance('quiz', $quiz->id, $quiz->course, false, MUST_EXIST);
+        $groupid = 0;
+        if ($groupname !== get_string('allparticipants')) {
+            $groupid = $DB->get_field('groups', 'id', ['courseid' => $quiz->course, 'name' => $groupname], MUST_EXIST);
+        }
+
+        $xpath = '//a[@data-page-action][normalize-space(.)=' . behat_context_helper::escape($label) . ']';
+        $link = $this->find('xpath', $xpath);
+        parse_str((string) parse_url($link->getAttribute('href'), PHP_URL_QUERY), $params);
+
+        $expected = ['id' => (int) $cm->id, 'groupid' => (int) $groupid];
+        $actual = ['id' => (int) ($params['id'] ?? -1), 'groupid' => (int) ($params['groupid'] ?? -1)];
+        if ($actual !== $expected) {
+            throw new \Behat\Mink\Exception\ExpectationException(
+                "Page action '{$label}' links to " . json_encode($actual) . ', expected ' . json_encode($expected),
+                $this->getSession()
+            );
+        }
+    }
+
+    /**
      * Check that students appear in the expected order.
      *
      * @Then /^the following students should appear in order:$/

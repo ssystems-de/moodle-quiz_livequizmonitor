@@ -28,6 +28,7 @@ use core\output\pix_icon;
 use moodle_url;
 use quiz_livequizmonitor\hook\before_monitor_page_render;
 use quiz_livequizmonitor\hook\declare_filters;
+use quiz_livequizmonitor\hook\declare_page_actions;
 use quiz_livequizmonitor\hook\extend_rows;
 
 /**
@@ -39,7 +40,7 @@ use quiz_livequizmonitor\hook\extend_rows;
  * the hooks (see README).
  */
 class behat_hook_callbacks {
-    /** @var string Second component, to test filters of two plugins. */
+    /** @var string Second component, to test filters and page actions of two plugins. */
     protected const SECOND_COMPONENT = 'local_fixturetwo';
 
     /**
@@ -143,7 +144,26 @@ class behat_hook_callbacks {
     }
 
     /**
-     * Mark the page body once the monitor reports a refresh.
+     * Declare three page actions that link to the quiz with the active group: two of this plugin, the
+     * second one handled by a script (see before_monitor_page_render()), and one of a second plugin
+     * with the same name.
+     *
+     * @param declare_page_actions $hook Hook.
+     */
+    public static function declare_page_actions(declare_page_actions $hook): void {
+        if (!self::is_enabled()) {
+            return;
+        }
+
+        $url = new moodle_url('/mod/quiz/view.php', ['id' => $hook->get_cm()->id, 'groupid' => $hook->get_groupid()]);
+        $hook->add_action('quiz_livequizmonitor', 'link', 'Fixture page action', $url, new pix_icon('i/info', ''));
+        $hook->add_action('quiz_livequizmonitor', 'dialog', 'Fixture dialog action', $url);
+        $hook->add_action(self::SECOND_COMPONENT, 'dialog', 'Second page action', $url);
+    }
+
+    /**
+     * Mark the page body once the monitor reports a refresh, and handle the click on the page action
+     * "Fixture dialog action" instead of following its link.
      *
      * @param before_monitor_page_render $hook Hook.
      */
@@ -155,6 +175,11 @@ class behat_hook_callbacks {
             "document.querySelector('[data-region=\"live-quiz-monitor\"]')" .
             ".addEventListener('quiz_livequizmonitor:staterefreshed', function() {" .
             " document.body.dataset.lqmFixtureRefreshed = '1'; });"
+        );
+        $hook->get_page()->requires->js_init_code(
+            "document.querySelector('[data-page-action=\"quiz_livequizmonitor-dialog\"]')" .
+            ".addEventListener('click', function(e) {" .
+            " e.preventDefault(); document.body.dataset.lqmFixturePageAction = 'dialog'; });"
         );
     }
 }

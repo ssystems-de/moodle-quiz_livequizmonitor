@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Ids of the columns and filters that other plugins add to the live quiz monitor.
+ * Ids of the columns, filters and page actions that other plugins add to the live quiz monitor.
  *
  * @package   quiz_livequizmonitor
  * @copyright 2026 Dennis Pfahl, ssystems GmbH <dpfahl@ssystems.de>
@@ -25,7 +25,7 @@
 namespace quiz_livequizmonitor\local;
 
 /**
- * Builds and checks the ids of the columns and filters that other plugins add.
+ * Builds and checks the ids of the columns, filters and page actions that other plugins add.
  *
  * Plugins pass the component and the name separately; the id is "<component>-<name>", e.g.
  * "local_sebstatus-battery". The component is checked with PARAM_COMPONENT, the name with
@@ -34,11 +34,11 @@ namespace quiz_livequizmonitor\local;
  */
 final class extension_id {
     /**
-     * Build the id of a column or filter of another plugin.
+     * Build the id of a column, filter or page action of another plugin.
      *
      * @param string $component Component of the plugin, e.g. "local_sebstatus".
-     * @param string $name Name of the column or filter, letters and digits only.
-     * @param string $kind What the id is for, used in error messages, e.g. "column" or "filter".
+     * @param string $name Name of the column, filter or page action, letters and digits only.
+     * @param string $kind What the id is for, used in error messages, e.g. "column", "filter" or "page action".
      * @return string Id "<component>-<name>".
      * @throws \coding_exception If the component or the name is invalid.
      */
@@ -72,6 +72,23 @@ final class extension_id {
     public static function is_valid(string $id): bool {
         $parts = explode('-', $id, 2);
         return count($parts) === 2 && self::is_valid_component($parts[0]) && self::is_valid_name($parts[1]);
+    }
+
+    /**
+     * The label to show for a filter, filter option or page action: its name if the label is empty.
+     *
+     * @param string $label Label, already localised.
+     * @param string $name Name to show instead of an empty label.
+     * @param string $what What the label is for, used in the debugging message.
+     * @return string
+     */
+    public static function label_or_name(string $label, string $name, string $what): string {
+        if (trim($label) !== '') {
+            return $label;
+        }
+        // The label may come from data, so this does not break the monitor.
+        debugging("{$what} has no label, its name is shown instead", DEBUG_DEVELOPER);
+        return $name;
     }
 
     /**
