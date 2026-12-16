@@ -712,6 +712,36 @@ final class monitor_manager_test extends advanced_testcase {
     }
 
     /**
+     * Since MDL-68806 (Moodle 5.0, and backported to some 4.5 sites), a new attempt's first
+     * steps have a time of -1 until each question is first shown. A student who has just
+     * started is still in progress, and only becomes idle 5 minutes after the start.
+     */
+    public function test_get_state_unrendered_new_attempt_uses_start_time(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        [$quiz, $cm, $quizgenerator] = $this->create_quiz_with_question($course);
+
+        $user = $generator->create_and_enrol($course, 'student');
+        $this->setUser($user);
+        $attempt = $quizgenerator->create_attempt($quiz->id, $user->id);
+
+        // Set the steps' times as Moodle 5.0 does before the questions are shown.
+        $this->set_all_step_times($attempt->id, -1);
+
+        $this->setAdminUser();
+        $state = monitor_manager::get_state($course, $cm, $quiz, 0);
+        $this->assertSame(monitor_manager::STATUS_INPROGRESS, $state->students[0]->status);
+
+        $DB->set_field('quiz_attempts', 'timestart', time() - 6 * MINSECS, ['id' => $attempt->id]);
+        $state = monitor_manager::get_state($course, $cm, $quiz, 0);
+        $this->assertSame(monitor_manager::STATUS_IDLE, $state->students[0]->status);
+    }
+
+    /**
      * No activity for 5+ minutes maps the row to idle, and the timer/progress
      * fields are still populated (idle students still have a running attempt).
      */

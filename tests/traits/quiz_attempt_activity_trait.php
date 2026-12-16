@@ -31,6 +31,9 @@ trait quiz_attempt_activity_trait {
     /**
      * Backdate the most recent question-attempt step so the attempt reads as idle.
      *
+     * The attempt's start time is moved back too, if needed, because the monitor
+     * counts the start of an attempt as an action.
+     *
      * @param int $attemptid Attempt id.
      * @param int $minutesago Minutes to backdate the last activity.
      */
@@ -49,5 +52,27 @@ trait quiz_attempt_activity_trait {
         );
         $step->timecreated = time() - ($minutesago * 60);
         $DB->update_record('question_attempt_steps', $step);
+
+        if ($attempt->timestart > $step->timecreated) {
+            $DB->set_field('quiz_attempts', 'timestart', $step->timecreated, ['id' => $attemptid]);
+        }
+    }
+
+    /**
+     * Set the time of every question-attempt step of an attempt.
+     *
+     * @param int $attemptid Attempt id.
+     * @param int $time Time stamp for the steps, or -1 as Moodle 5.0+ sets it before a question is shown.
+     */
+    private function set_all_step_times(int $attemptid, int $time): void {
+        global $DB;
+
+        $usageid = $DB->get_field('quiz_attempts', 'uniqueid', ['id' => $attemptid], MUST_EXIST);
+        $DB->execute(
+            'UPDATE {question_attempt_steps}
+                SET timecreated = :time
+              WHERE questionattemptid IN (SELECT id FROM {question_attempts} WHERE questionusageid = :usageid)',
+            ['time' => $time, 'usageid' => $usageid]
+        );
     }
 }

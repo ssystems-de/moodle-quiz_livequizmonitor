@@ -24,8 +24,13 @@
 
 namespace quiz_livequizmonitor\local\manager;
 
+defined('MOODLE_INTERNAL') || die();
+
+require_once(__DIR__ . '/../../traits/quiz_attempt_activity_trait.php');
+
 use advanced_testcase;
 use mod_quiz\quiz_attempt;
+use quiz_livequizmonitor\tests\traits\quiz_attempt_activity_trait;
 
 /**
  * Tests that get_state() loads attempt progress in bulk and matches core's per-attempt results.
@@ -33,6 +38,8 @@ use mod_quiz\quiz_attempt;
  * @covers \quiz_livequizmonitor\local\manager\monitor_manager
  */
 final class monitor_manager_batch_test extends advanced_testcase {
+    use quiz_attempt_activity_trait;
+
     /**
      * Create a quiz with two short-answer questions, a description and a true/false question.
      *
@@ -79,7 +86,7 @@ final class monitor_manager_batch_test extends advanced_testcase {
     }
 
     /**
-     * Backdate every question step of an attempt so it reads as idle.
+     * Backdate every question step of an attempt, and its start time if needed, so it reads as idle.
      *
      * @param int $attemptid Attempt id.
      * @param int $minutesago Minutes to backdate.
@@ -87,12 +94,11 @@ final class monitor_manager_batch_test extends advanced_testcase {
     private function backdate_all_activity(int $attemptid, int $minutesago): void {
         global $DB;
 
-        $usageid = $DB->get_field('quiz_attempts', 'uniqueid', ['id' => $attemptid], MUST_EXIST);
+        $time = time() - $minutesago * 60;
+        $this->set_all_step_times($attemptid, $time);
         $DB->execute(
-            'UPDATE {question_attempt_steps}
-                SET timecreated = :time
-              WHERE questionattemptid IN (SELECT id FROM {question_attempts} WHERE questionusageid = :usageid)',
-            ['time' => time() - $minutesago * 60, 'usageid' => $usageid]
+            'UPDATE {quiz_attempts} SET timestart = :time WHERE id = :id AND timestart > :time2',
+            ['time' => $time, 'id' => $attemptid, 'time2' => $time]
         );
     }
 
@@ -136,7 +142,9 @@ final class monitor_manager_batch_test extends advanced_testcase {
             $values['timeremaining'] = max(0, (int) $timeremaining);
         }
 
-        $values['idle'] = true;
+        // The start of the attempt counts as an action, because on Moodle 5.0+ a question's
+        // first step has a time of -1 until the question is shown (MDL-68806).
+        $values['idle'] = ((int) $attempt->timestart <= $now - monitor_manager::IDLE_THRESHOLD_SECONDS);
         foreach ($attemptobj->get_slots() as $slot) {
             if ($attemptobj->get_question_action_time($slot) > $now - monitor_manager::IDLE_THRESHOLD_SECONDS) {
                 $values['idle'] = false;
