@@ -174,6 +174,25 @@ final class get_monitor_state_test extends advanced_testcase {
     }
 
     /**
+     * A monitor opened with all participants keeps polling all groups after a group was picked in another tab.
+     */
+    public function test_execute_all_participants_ignores_active_session_group(): void {
+        $this->resetAfterTest();
+
+        $fixture = $this->create_separate_groups_fixture();
+        // Admins have accessallgroups; the fixture prohibits it for the teacher.
+        $this->setAdminUser();
+        $this->set_activity_group($fixture['cm'], (int) $fixture['groupa']->id);
+
+        $result = get_monitor_state::execute($fixture['cm']->id, 0);
+
+        $this->assertEqualsCanonicalizing(
+            [(int) $fixture['studenta']->id, (int) $fixture['studentb']->id],
+            array_column($result['students'], 'userid')
+        );
+    }
+
+    /**
      * The idle summary bucket survives the external API's structure validation.
      */
     public function test_execute_returns_includes_idle_summary_bucket(): void {

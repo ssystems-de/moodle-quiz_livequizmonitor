@@ -139,6 +139,44 @@ final class supervision_scope_manager_test extends advanced_testcase {
     }
 
     /**
+     * Viewers who may see all groups.
+     *
+     * @return array[] Case => [group mode, role]. Editing teachers have accessallgroups, teachers do not.
+     */
+    public static function all_groups_viewer_provider(): array {
+        return [
+            'separate groups with accessallgroups' => [SEPARATEGROUPS, 'editingteacher'],
+            'visible groups without accessallgroups' => [VISIBLEGROUPS, 'teacher'],
+        ];
+    }
+
+    /**
+     * 0 stays "all groups" for viewers who may see all groups, even when a group is active in the session.
+     *
+     * The session group can change while the monitor is open, e.g. when a group is picked in another tab.
+     *
+     * @dataProvider all_groups_viewer_provider
+     * @param int $groupmode Group mode of the course.
+     * @param string $role Role of the viewer.
+     */
+    public function test_resolve_group_keeps_all_groups_with_active_session_group(int $groupmode, string $role): void {
+        $this->resetAfterTest();
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => $groupmode, 'groupmodeforce' => 1]);
+        $viewer = $generator->create_and_enrol($course, $role);
+        $group = $generator->create_group(['courseid' => $course->id]);
+        $quiz = $generator->get_plugin_generator('mod_quiz')->create_instance(['course' => $course->id]);
+        $cm = get_coursemodule_from_instance('quiz', $quiz->id, $course->id, false, MUST_EXIST);
+
+        $this->setUser($viewer);
+        $this->set_activity_group($cm, (int) $group->id);
+        $this->assertSame((int) $group->id, (int) groups_get_activity_group($cm));
+
+        $this->assertSame(0, supervision_scope_manager::resolve_group(0, $cm, context_module::instance($cm->id)));
+    }
+
+    /**
      * Enrolled student in the active group is in cohort.
      */
     public function test_is_user_in_cohort_accepts_group_member(): void {

@@ -45,9 +45,10 @@ class supervision_scope_manager {
      * Resolve the group the current user may supervise.
      *
      * - A positive group id must be one of the viewer's allowed activity groups.
-     * - 0 resolves to the viewer's active activity group (0 = all groups when permitted).
-     * - In separate groups mode a viewer without a group and without accessallgroups
-     *   resolves to {@see self::NO_GROUPS_ALLOWED} instead of "all groups".
+     * - 0 means all groups if the viewer may see them. The active group of the session is ignored
+     *   then: it changes when a group is picked in another tab, and an open monitor must not follow.
+     * - In separate groups mode without accessallgroups, 0 resolves to the viewer's active activity
+     *   group, or to {@see self::NO_GROUPS_ALLOWED} if the viewer has no group.
      *
      * The method is idempotent: passing a resolved value returns the same value.
      *
@@ -70,16 +71,14 @@ class supervision_scope_manager {
             return $groupid;
         }
 
-        $activegroup = (int) groups_get_activity_group($cm, true);
         if (
-            !$activegroup
-            && groups_get_activity_groupmode($cm) == SEPARATEGROUPS
-            && !has_capability('moodle/site:accessallgroups', $context)
+            groups_get_activity_groupmode($cm) != SEPARATEGROUPS
+            || has_capability('moodle/site:accessallgroups', $context)
         ) {
-            return self::NO_GROUPS_ALLOWED;
+            return 0;
         }
 
-        return $activegroup;
+        return (int) groups_get_activity_group($cm, true) ?: self::NO_GROUPS_ALLOWED;
     }
 
     /**
