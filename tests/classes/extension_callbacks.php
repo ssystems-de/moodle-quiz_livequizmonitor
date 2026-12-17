@@ -45,7 +45,7 @@ use quiz_livequizmonitor\hook\extend_rows;
  * - filters: list of [component, filter, label] (declare_filters)
  * - options: list of [component, filter, option, label, withicon] (declare_filters)
  * - matches: list of [component, filter, option, userid]
- * - pageactions: list of [component, name, label, url path, withicon] (declare_page_actions)
+ * - pageactions: list of [component, name, label, url path, withicon, newtab (optional)] (declare_page_actions)
  * - pageactionscapability: capability the user needs for the page actions, like in a real plugin
  * - throw: true to throw in extend_rows after the contributions were made
  */
@@ -149,9 +149,10 @@ class extension_callbacks {
             return;
         }
         $params = ['cmid' => $hook->get_cm()->id, 'groupid' => $hook->get_groupid()];
-        foreach ($config['pageactions'] ?? [] as [$component, $name, $label, $path, $withicon]) {
+        foreach ($config['pageactions'] ?? [] as $action) {
+            [$component, $name, $label, $path, $withicon] = $action;
             $icon = $withicon ? new pix_icon('i/info', '') : null;
-            $hook->add_action($component, $name, $label, new moodle_url($path, $params), $icon);
+            $hook->add_action($component, $name, $label, new moodle_url($path, $params), $icon, $action[5] ?? false);
         }
     }
 

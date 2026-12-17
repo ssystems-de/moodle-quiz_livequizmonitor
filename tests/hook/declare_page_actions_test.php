@@ -63,7 +63,7 @@ final class declare_page_actions_test extends advanced_testcase {
     }
 
     /**
-     * Actions are kept in declaration order, with or without icon. Two plugins may use the same name.
+     * Actions are kept in declaration order, with or without icon and new tab. Two plugins may use the same name.
      */
     public function test_actions_in_declaration_order(): void {
         $hook = $this->create_hook();
@@ -72,7 +72,7 @@ final class declare_page_actions_test extends advanced_testcase {
         $url = new moodle_url('/local/fixturetwo/lock.php', ['cmid' => 7, 'groupid' => 3]);
         $hook->add_action('local_fixturetwo', 'lock', 'Lock all devices', $url, new pix_icon('i/lock', '', 'moodle'));
         $hook->add_action('quiz_livequizmonitor', 'message', 'Message all', new moodle_url('/message.php'));
-        $hook->add_action('quiz_livequizmonitor', 'lock', 'Lock all', new moodle_url('/lock.php'));
+        $hook->add_action('quiz_livequizmonitor', 'lock', 'Lock all', new moodle_url('/lock.php'), newtab: true);
 
         $this->assertSame([
             [
@@ -81,6 +81,7 @@ final class declare_page_actions_test extends advanced_testcase {
                 'url' => $url->out(false),
                 'iconkey' => 'i/lock',
                 'iconcomponent' => 'moodle',
+                'newtab' => false,
             ],
             [
                 'id' => 'quiz_livequizmonitor-message',
@@ -88,6 +89,7 @@ final class declare_page_actions_test extends advanced_testcase {
                 'url' => (new moodle_url('/message.php'))->out(false),
                 'iconkey' => '',
                 'iconcomponent' => '',
+                'newtab' => false,
             ],
             [
                 'id' => 'quiz_livequizmonitor-lock',
@@ -95,6 +97,7 @@ final class declare_page_actions_test extends advanced_testcase {
                 'url' => (new moodle_url('/lock.php'))->out(false),
                 'iconkey' => '',
                 'iconcomponent' => '',
+                'newtab' => true,
             ],
         ], $hook->get_actions());
     }

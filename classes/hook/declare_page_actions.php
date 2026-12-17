@@ -127,6 +127,7 @@ final class declare_page_actions {
      * @param string $label Button text, already localised. If empty, the name is shown.
      * @param moodle_url $url Page that handles the action, e.g. with a form or a confirmation.
      * @param pix_icon|null $icon Optional icon shown before the label.
+     * @param bool $newtab Whether the link opens in a new browser tab. Use it if the URL returns a file.
      * @throws \coding_exception If the component or the name is invalid, or the action is already declared.
      */
     public function add_action(
@@ -135,6 +136,7 @@ final class declare_page_actions {
         string $label,
         moodle_url $url,
         ?pix_icon $icon = null,
+        bool $newtab = false,
     ): void {
         $id = extension_id::make($component, $name, 'page action');
         if (isset($this->actions[$id])) {
@@ -147,6 +149,7 @@ final class declare_page_actions {
             'url' => $url->out(false),
             'iconkey' => $icon ? (string) $icon->pix : '',
             'iconcomponent' => $icon ? (string) $icon->component : '',
+            'newtab' => $newtab,
         ];
     }
 
@@ -155,7 +158,7 @@ final class declare_page_actions {
     /**
      * Declared actions, in declaration order.
      *
-     * @return array[] List of ['id', 'label', 'url', 'iconkey', 'iconcomponent'].
+     * @return array[] List of ['id', 'label', 'url', 'iconkey', 'iconcomponent', 'newtab'].
      */
     public function get_actions(): array {
         return array_values($this->actions);

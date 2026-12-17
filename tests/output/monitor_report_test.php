@@ -482,6 +482,31 @@ final class monitor_report_test extends advanced_testcase {
     }
 
     /**
+     * The plugin decides per page action whether it opens in a new tab.
+     */
+    public function test_page_action_in_new_tab(): void {
+        $this->resetAfterTest();
+        $state = $this->get_state_with_students();
+        $this->use_page_actions([
+            ['quiz_livequizmonitor', 'export', 'Export all', '/message/index.php', false, true],
+            ['quiz_livequizmonitor', 'message', 'Message all', '/message/index.php', false],
+        ]);
+
+        $header = $this->render_header_actions($this->export($state));
+
+        $links = [];
+        foreach (['export', 'message'] as $name) {
+            $pattern = '/<a [^>]*data-page-action="quiz_livequizmonitor-' . $name . '".*?<\/a>/s';
+            $this->assertSame(1, preg_match($pattern, $header, $matches));
+            $links[$name] = $matches[0];
+        }
+        $this->assertStringContainsString('target="_blank"', $links['export']);
+        $this->assertStringContainsString('title="' . get_string('opensinnewwindow') . '"', $links['export']);
+        $this->assertStringNotContainsString('target=', $links['message']);
+        $this->assertStringNotContainsString(get_string('opensinnewwindow'), $links['message']);
+    }
+
+    /**
      * Page actions do not depend on the "Extend time" button or on the students.
      */
     public function test_page_actions_without_extend_time_and_students(): void {
