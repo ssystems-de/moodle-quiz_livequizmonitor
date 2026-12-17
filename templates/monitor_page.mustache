@@ -30,6 +30,17 @@
         "updatedattext": "Last updated: 12:00",
         "bulkextenddisabled": false,
         "bulkextendlabel": "Extend all",
+        "haspageactions": true,
+        "pageactions": [
+            {
+                "id": "local_sebstatus-messageall",
+                "label": "Send a message to all",
+                "url": "https://example.com/local/sebstatus/message.php?cmid=12&groupid=0",
+                "iconkey": "t/message",
+                "iconcomponent": "core",
+                "newtab": false
+            }
+        ],
         "staleindicator": "Data may be stale",
         "hasstudents": true,
         "emptycohort": "No students in this cohort.",
@@ -119,7 +130,7 @@
                 <span data-region="last-updated">{{updatedattext}}</span>
             </div>
         </div>
-        <div class="livequizmonitor-header-actions d-flex align-items-center gap-2">
+        <div class="livequizmonitor-header-actions d-flex {{#haspageactions}}flex-wrap {{/haspageactions}}align-items-center gap-2">
             {{#quizpassword}}
             <button type="button"
                     class="btn btn-dark"
@@ -142,6 +153,19 @@
                 {{bulkextendlabel}}
             </button>
             {{/canextend}}
+            {{#pageactions}}
+            <a href="{{url}}"
+               class="btn btn-secondary"
+               {{#newtab}}target="_blank"{{/newtab}}
+               data-page-action="{{id}}">
+                {{#iconkey}}{{#pix}}{{iconkey}}, {{iconcomponent}}{{/pix}}{{/iconkey}}
+                {{label}}
+                {{#newtab}}
+                <i class="fa-solid fa-up-right-from-square" aria-hidden="true"
+                    title="{{#cleanstr}}opensinnewwindow{{/cleanstr}}"></i>
+                {{/newtab}}
+            </a>
+            {{/pageactions}}
             <div class="livequizmonitor-stale alert alert-warning py-1 px-2 mb-0 d-none" data-region="stale-indicator" role="status">
                 {{staleindicator}}
             </div>

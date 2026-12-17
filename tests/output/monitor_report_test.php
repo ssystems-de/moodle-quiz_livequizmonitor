@@ -27,6 +27,7 @@ namespace quiz_livequizmonitor\output;
 use advanced_testcase;
 use mod_quiz\quiz_attempt;
 use quiz_livequizmonitor\local\manager\monitor_manager;
+use quiz_livequizmonitor\tests\extension_callbacks;
 use stdClass;
 
 /**
@@ -364,5 +365,190 @@ final class monitor_report_test extends advanced_testcase {
             '/id="livequizmonitor-filter-group-search-label">\s*' . preg_quote($context['filter']['searchlabel'], '/') . '/',
             $html
         );
+    }
+
+    /**
+     * Let two test plugins declare page actions from now on.
+     *
+     * Call it after the monitor state was built, so that only the page gets the actions.
+     *
+     * @param array[] $first Page actions of the first plugin, see extension_callbacks.
+     * @param array[] $second Page actions of the second plugin.
+     * @param string $capability Capability the user needs for the actions of the first plugin.
+     */
+    private function use_page_actions(array $first, array $second = [], string $capability = ''): void {
+        extension_callbacks::reset();
+        extension_callbacks::$config = [
+            'quiz_livequizmonitor' => ['pageactions' => $first, 'pageactionscapability' => $capability],
+            'local_fixturetwo' => ['pageactions' => $second],
+        ];
+        \core\di::set(\core\hook\manager::class, \core\hook\manager::phpunit_get_instance([
+            'quiz_livequizmonitor' => __DIR__ . '/../fixtures/extension_hooks.php',
+            'local_fixturetwo' => __DIR__ . '/../fixtures/extension_hooks_second.php',
+        ]));
+    }
+
+    /**
+     * Render the monitor page and cut out the button container of the header.
+     *
+     * @param array $context Template context.
+     * @return string HTML from the start of the container up to the content below the header.
+     */
+    private function render_header_actions(array $context): string {
+        global $PAGE;
+
+        $html = $PAGE->get_renderer('quiz_livequizmonitor')->render_from_template('quiz_livequizmonitor/monitor_page', $context);
+        $start = strpos($html, '<div class="livequizmonitor-header-actions');
+        $end = strpos($html, 'data-region="empty-cohort"');
+        $this->assertNotFalse($start);
+        $this->assertGreaterThan($start, $end);
+        return substr($html, $start, $end - $start);
+    }
+
+    /**
+     * Without page actions the header is the same as without the hook.
+     */
+    public function test_header_without_page_actions(): void {
+        $this->resetAfterTest();
+
+        $context = $this->export($this->get_state_with_students());
+        $this->assertSame([], $context['pageactions']);
+        $this->assertFalse($context['haspageactions']);
+
+        $header = $this->render_header_actions($context);
+        $this->assertStringNotContainsString('data-page-action', $header);
+        $this->assertStringStartsWith(
+            '<div class="livequizmonitor-header-actions d-flex align-items-center gap-2">',
+            $header
+        );
+    }
+
+    /**
+     * Page actions of several plugins are shown in order after "Extend time", with the active group in the URL.
+     */
+    public function test_page_actions_in_header(): void {
+        $this->resetAfterTest();
+        $state = $this->get_state_with_students();
+        $this->use_page_actions(
+            [
+                ['quiz_livequizmonitor', 'message', 'Message all', '/message/index.php', true],
+                ['quiz_livequizmonitor', 'lock', 'Lock all', '/user/index.php', false],
+            ],
+            [['local_fixturetwo', 'lock', 'Second lock', '/user/index.php', false]],
+        );
+
+        $context = $this->export($state, 42);
+
+        $this->assertTrue($context['haspageactions']);
+        $ids = ['quiz_livequizmonitor-message', 'quiz_livequizmonitor-lock', 'local_fixturetwo-lock'];
+        $this->assertSame($ids, array_column($context['pageactions'], 'id'));
+        $url = new \moodle_url('/message/index.php', ['cmid' => $state->cmid, 'groupid' => 42]);
+        $this->assertSame($url->out(false), $context['pageactions'][0]['url']);
+
+        // The buttons are between "Extend time" and the stale indicator, in declaration order.
+        $header = $this->render_header_actions($context);
+        $position = strpos($header, 'data-action="extend-bulk"');
+        $this->assertNotFalse($position);
+        foreach ($ids as $id) {
+            $next = strpos($header, 'data-page-action="' . $id . '"');
+            $this->assertGreaterThan($position, $next);
+            $position = $next;
+        }
+        $this->assertGreaterThan($position, strpos($header, 'data-region="stale-indicator"'));
+
+        // They may wrap, and the URL is escaped.
+        $this->assertMatchesRegularExpression('/^<div class="livequizmonitor-header-actions [^"]*flex-wrap/', $header);
+        $this->assertStringContainsString('href="' . s($url->out(false)) . '"', $header);
+    }
+
+    /**
+     * A page action is a plain link in the same tab; its icon is decoration, its label is plain text.
+     */
+    public function test_page_action_markup(): void {
+        $this->resetAfterTest();
+        $state = $this->get_state_with_students();
+        $this->use_page_actions([['quiz_livequizmonitor', 'message', '<b>All</b>', '/message/index.php', true]]);
+
+        $header = $this->render_header_actions($this->export($state));
+
+        $this->assertSame(1, preg_match('/<a [^>]*data-page-action="quiz_livequizmonitor-message".*?<\/a>/s', $header, $matches));
+        $link = $matches[0];
+        $this->assertStringNotContainsString('target=', $link);
+        $this->assertMatchesRegularExpression('/<i [^>]*aria-hidden="true"/', $link);
+        $this->assertStringContainsString('&lt;b&gt;All&lt;/b&gt;', $link);
+        // Nothing else contributes to the accessible name.
+        $this->assertSame('<b>All</b>', trim(html_entity_decode(strip_tags($link))));
+        $this->assertDoesNotMatchRegularExpression('/(title|aria-label|alt)="[^"]+"/', $link);
+    }
+
+    /**
+     * The plugin decides per page action whether it opens in a new tab.
+     */
+    public function test_page_action_in_new_tab(): void {
+        $this->resetAfterTest();
+        $state = $this->get_state_with_students();
+        $this->use_page_actions([
+            ['quiz_livequizmonitor', 'export', 'Export all', '/message/index.php', false, true],
+            ['quiz_livequizmonitor', 'message', 'Message all', '/message/index.php', false],
+        ]);
+
+        $header = $this->render_header_actions($this->export($state));
+
+        $links = [];
+        foreach (['export', 'message'] as $name) {
+            $pattern = '/<a [^>]*data-page-action="quiz_livequizmonitor-' . $name . '".*?<\/a>/s';
+            $this->assertSame(1, preg_match($pattern, $header, $matches));
+            $links[$name] = $matches[0];
+        }
+        $this->assertStringContainsString('target="_blank"', $links['export']);
+        $this->assertStringContainsString('title="' . get_string('opensinnewwindow') . '"', $links['export']);
+        $this->assertStringNotContainsString('target=', $links['message']);
+        $this->assertStringNotContainsString(get_string('opensinnewwindow'), $links['message']);
+    }
+
+    /**
+     * Page actions do not depend on the "Extend time" button or on the students.
+     */
+    public function test_page_actions_without_extend_time_and_students(): void {
+        $this->resetAfterTest();
+        $actions = [['quiz_livequizmonitor', 'message', 'Message all', '/message/index.php', false]];
+
+        $state = $this->get_state_with_students();
+        $state->canextend = false;
+        $this->use_page_actions($actions);
+        $header = $this->render_header_actions($this->export($state));
+        $this->assertStringNotContainsString('data-action="extend-bulk"', $header);
+        $this->assertStringContainsString('data-page-action="quiz_livequizmonitor-message"', $header);
+
+        $course = $this->getDataGenerator()->create_course();
+        [$quiz, $cm] = $this->create_quiz_with_question($course);
+        $context = $this->export(monitor_manager::get_state($course, $cm, $quiz, 0));
+        $this->assertFalse($context['hasstudents']);
+        $header = $this->render_header_actions($context);
+        $this->assertMatchesRegularExpression('/data-action="extend-bulk"\s+disabled/', $header);
+        $this->assertSame(1, preg_match('/<a [^>]*data-page-action="quiz_livequizmonitor-message"[^>]*>/', $header, $matches));
+        $this->assertStringNotContainsString('disabled', $matches[0]);
+    }
+
+    /**
+     * A plugin can limit its page actions with its own capability check.
+     */
+    public function test_page_actions_limited_to_a_capability(): void {
+        $this->resetAfterTest();
+        $state = $this->get_state_with_students();
+        $course = get_course($state->courseid);
+        $editingteacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        $this->use_page_actions(
+            [['quiz_livequizmonitor', 'message', 'Message all', '/message/index.php', false]],
+            [],
+            'mod/quiz:manage'
+        );
+
+        $this->setUser($editingteacher);
+        $this->assertCount(1, $this->export($state)['pageactions']);
+
+        $this->setUser($teacher);
+        $this->assertSame([], $this->export($state)['pageactions']);
     }
 }

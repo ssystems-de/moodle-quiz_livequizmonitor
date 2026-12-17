@@ -28,6 +28,7 @@ use core\output\pix_icon;
 use moodle_url;
 use quiz_livequizmonitor\hook\before_monitor_page_render;
 use quiz_livequizmonitor\hook\declare_filters;
+use quiz_livequizmonitor\hook\declare_page_actions;
 use quiz_livequizmonitor\hook\extend_rows;
 
 /**
@@ -44,7 +45,9 @@ use quiz_livequizmonitor\hook\extend_rows;
  * - filters: list of [component, filter, label] (declare_filters)
  * - options: list of [component, filter, option, label, withicon] (declare_filters)
  * - matches: list of [component, filter, option, userid]
- * - throw: true to throw after the contributions were made
+ * - pageactions: list of [component, name, label, url path, withicon, newtab (optional)] (declare_page_actions)
+ * - pageactionscapability: capability the user needs for the page actions, like in a real plugin
+ * - throw: true to throw in extend_rows after the contributions were made
  */
 class extension_callbacks {
     /** @var string Component whose configuration the callbacks of this class use. */
@@ -53,7 +56,10 @@ class extension_callbacks {
     /** @var array[] Behaviour per component. */
     public static $config = [];
 
-    /** @var array[] Recorded calls per hook class: list of ['component', 'userids'] (declare_filters: ['component', 'quizid']). */
+    /**
+     * @var array[] Recorded calls per hook class: list of ['component', 'userids'] (declare_filters: ['component', 'quizid'],
+     * declare_page_actions: ['component', 'groupid']).
+     */
     public static $calls = [];
 
     /** @var callable|null Callback run by the page hook. */
@@ -123,6 +129,30 @@ class extension_callbacks {
 
         if (!empty($config['throw'])) {
             throw new \coding_exception('Fixture failure in extend_rows');
+        }
+    }
+
+    /**
+     * Page action callback: declare the configured actions, with the course module and the group in the URL.
+     *
+     * @param declare_page_actions $hook Hook.
+     */
+    public static function declare_page_actions(declare_page_actions $hook): void {
+        self::$calls[declare_page_actions::class][] = [
+            'component' => static::COMPONENT,
+            'groupid' => $hook->get_groupid(),
+        ];
+        $config = self::$config[static::COMPONENT] ?? [];
+
+        $capability = $config['pageactionscapability'] ?? '';
+        if ($capability !== '' && !has_capability($capability, $hook->get_context())) {
+            return;
+        }
+        $params = ['cmid' => $hook->get_cm()->id, 'groupid' => $hook->get_groupid()];
+        foreach ($config['pageactions'] ?? [] as $action) {
+            [$component, $name, $label, $path, $withicon] = $action;
+            $icon = $withicon ? new pix_icon('i/info', '') : null;
+            $hook->add_action($component, $name, $label, new moodle_url($path, $params), $icon, $action[5] ?? false);
         }
     }
 

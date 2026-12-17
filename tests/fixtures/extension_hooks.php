@@ -34,6 +34,10 @@ $callbacks = [
         'callback' => [\quiz_livequizmonitor\tests\extension_callbacks::class, 'extend_rows'],
     ],
     [
+        'hook' => \quiz_livequizmonitor\hook\declare_page_actions::class,
+        'callback' => [\quiz_livequizmonitor\tests\extension_callbacks::class, 'declare_page_actions'],
+    ],
+    [
         'hook' => \quiz_livequizmonitor\hook\before_monitor_page_render::class,
         'callback' => [\quiz_livequizmonitor\tests\extension_callbacks::class, 'before_monitor_page_render'],
     ],

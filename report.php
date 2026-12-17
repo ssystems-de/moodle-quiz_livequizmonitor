@@ -44,7 +44,9 @@ class quiz_livequizmonitor_report extends mod_quiz\local\reports\report_base {
         $context = context_module::instance($cm->id);
         require_capability('quiz/livequizmonitor:view', $context);
 
-        $groupid = supervision_scope_manager::resolve_group(0, $cm, $context);
+        // Moodle keeps the group picked in the group menu in the session. The polls get it from this page.
+        $activegroup = (int) groups_get_activity_group($cm, true);
+        $groupid = supervision_scope_manager::resolve_group($activegroup, $cm, $context);
 
         $this->print_header_and_tabs($cm, $course, $quiz, 'livequizmonitor');
 

@@ -27,7 +27,7 @@ namespace quiz_livequizmonitor\local;
 use advanced_testcase;
 
 /**
- * Tests for building and checking the ids of columns and filters of other plugins.
+ * Tests for building and checking the ids of columns, filters and page actions of other plugins.
  *
  * @covers \quiz_livequizmonitor\local\extension_id
  */
@@ -91,5 +91,18 @@ final class extension_id_test extends advanced_testcase {
         $this->assertFalse(extension_id::is_valid('local_sebstatus-'));
         $this->assertFalse(extension_id::is_valid('battery'));
         $this->assertFalse(extension_id::is_valid(''));
+    }
+
+    /**
+     * A label is used as it is; an empty one is replaced by the name, with a debugging message.
+     */
+    public function test_label_or_name(): void {
+        $this->assertSame('Battery', extension_id::label_or_name('Battery', 'battery', 'Test filter'));
+        $this->assertDebuggingNotCalled();
+
+        foreach (['', ' '] as $empty) {
+            $this->assertSame('battery', extension_id::label_or_name($empty, 'battery', 'Test filter'));
+            $this->assertDebuggingCalled('Test filter has no label, its name is shown instead');
+        }
     }
 }

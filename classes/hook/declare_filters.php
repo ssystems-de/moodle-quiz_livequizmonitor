@@ -143,7 +143,7 @@ final class declare_filters {
 
         $this->filters[$id] = [
             'id' => $id,
-            'label' => self::label_or_name($label, $filter, "Live quiz monitor filter '{$id}'"),
+            'label' => extension_id::label_or_name($label, $filter, "Live quiz monitor filter '{$id}'"),
             'options' => [],
         ];
     }
@@ -176,7 +176,7 @@ final class declare_filters {
 
         $this->filters[$id]['options'][$option] = [
             'id' => $option,
-            'label' => self::label_or_name($label, $option, "Live quiz monitor filter option '{$id}' '{$option}'"),
+            'label' => extension_id::label_or_name($label, $option, "Live quiz monitor filter option '{$id}' '{$option}'"),
             'iconkey' => $icon ? (string) $icon->pix : '',
             'iconcomponent' => $icon ? (string) $icon->component : '',
         ];
@@ -220,22 +220,5 @@ final class declare_filters {
             }
         }
         return $result;
-    }
-
-    /**
-     * The label, or the name if the label is empty.
-     *
-     * @param string $label Label, already localised.
-     * @param string $name Name to show instead of an empty label.
-     * @param string $what What the label is for, used in the debugging message.
-     * @return string
-     */
-    protected static function label_or_name(string $label, string $name, string $what): string {
-        if (trim($label) !== '') {
-            return $label;
-        }
-        // The label may come from data, so this does not break the monitor.
-        debugging("{$what} has no label, its name is shown instead", DEBUG_DEVELOPER);
-        return $name;
     }
 }

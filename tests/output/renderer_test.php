@@ -25,7 +25,9 @@
 namespace quiz_livequizmonitor\output;
 
 use advanced_testcase;
+use quiz_livequizmonitor\external\get_monitor_state;
 use quiz_livequizmonitor\hook\before_monitor_page_render;
+use quiz_livequizmonitor\hook\declare_page_actions;
 use quiz_livequizmonitor\local\manager\monitor_manager;
 use quiz_livequizmonitor\tests\extension_callbacks;
 
@@ -152,6 +154,56 @@ final class renderer_test extends advanced_testcase {
 
         $this->expectException(\coding_exception::class);
         $this->expectExceptionMessage('Broken plugin');
+        $PAGE->get_renderer('quiz_livequizmonitor')->render($report);
+    }
+
+    /**
+     * Page actions are declared once per page, and never for the state or the web service used by the polls.
+     */
+    public function test_page_actions_are_declared_once_per_page(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        extension_callbacks::reset();
+        extension_callbacks::$config['quiz_livequizmonitor']['pageactions'] = [
+            ['quiz_livequizmonitor', 'message', 'Message all', '/message/index.php', false],
+        ];
+        \core\di::set(\core\hook\manager::class, \core\hook\manager::phpunit_get_instance([
+            'quiz_livequizmonitor' => __DIR__ . '/../fixtures/extension_hooks.php',
+        ]));
+
+        // Creating the report builds the monitor state.
+        [$report, $cmid] = $this->create_report();
+        get_monitor_state::execute($cmid, 0);
+        $this->assertArrayNotHasKey(declare_page_actions::class, extension_callbacks::$calls);
+
+        $renderer = $PAGE->get_renderer('quiz_livequizmonitor');
+        $html = $renderer->render($report);
+        $this->assertStringContainsString('data-page-action="quiz_livequizmonitor-message"', $html);
+        $expected = [['component' => 'quiz_livequizmonitor', 'groupid' => 0]];
+        $this->assertSame($expected, extension_callbacks::$calls[declare_page_actions::class]);
+
+        // Rendering the same page again keeps the actions, without asking the plugins again.
+        $this->assertStringContainsString('data-page-action="quiz_livequizmonitor-message"', $renderer->render($report));
+        $this->assertSame($expected, extension_callbacks::$calls[declare_page_actions::class]);
+    }
+
+    /**
+     * Programming errors in a page action callback reach the page, as with the other hooks.
+     */
+    public function test_failing_page_action_exception_is_not_caught(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        extension_callbacks::reset();
+        extension_callbacks::$config['quiz_livequizmonitor']['pageactions'] = [
+            ['quiz_livequizmonitor', 'bad-name', 'Message all', '/message/index.php', false],
+        ];
+        \core\di::set(\core\hook\manager::class, \core\hook\manager::phpunit_get_instance([
+            'quiz_livequizmonitor' => __DIR__ . '/../fixtures/extension_hooks.php',
+        ]));
+        [$report] = $this->create_report();
+
+        $this->expectException(\coding_exception::class);
+        $this->expectExceptionMessage("Invalid name 'bad-name' for a live quiz monitor page action");
         $PAGE->get_renderer('quiz_livequizmonitor')->render($report);
     }
 }

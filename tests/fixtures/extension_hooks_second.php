@@ -37,4 +37,9 @@ $callbacks = [
         'callback' => [\quiz_livequizmonitor\tests\extension_callbacks_second::class, 'extend_rows'],
         'priority' => 50,
     ],
+    [
+        'hook' => \quiz_livequizmonitor\hook\declare_page_actions::class,
+        'callback' => [\quiz_livequizmonitor\tests\extension_callbacks_second::class, 'declare_page_actions'],
+        'priority' => 50,
+    ],
 ];

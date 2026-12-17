@@ -42,6 +42,9 @@ import {showUnblockModal} from 'quiz_livequizmonitor/unblock_confirm_modal';
 /** Fixed background refresh interval in milliseconds. */
 const POLL_INTERVAL_MS = 5000;
 
+/** Time limit of a poll in milliseconds. A poll without an answer by then counts as failed. */
+const POLL_TIMEOUT_MS = 30000;
+
 /** Format of extension column ids added by other plugins: "<component>-<name>". */
 const EXTENSION_COLUMN_PATTERN = /^[a-z][a-z0-9_]*-[a-zA-Z0-9]+$/;
 
@@ -68,6 +71,29 @@ let resolveReactive;
 const reactivePromise = new Promise((resolve) => {
     resolveReactive = resolve;
 });
+
+/**
+ * Wait for the answer to a request, but only up to a time limit.
+ *
+ * core/ajax never settles a failed request once the page has received "beforeunload". That also
+ * happens when a link returns a file: the browser downloads it and the page stays open. The timeout
+ * option of core/ajax does not help, because it treats an expired request as a failed one.
+ *
+ * @param {Promise} request Request from core/ajax.
+ * @param {number} limit Time limit in milliseconds.
+ * @returns {Promise<object|null>} The response, or null if there was no answer within the limit.
+ */
+const waitForResponse = async(request, limit) => {
+    let timer;
+    const expired = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), limit);
+    });
+    try {
+        return await Promise.race([request, expired]);
+    } finally {
+        clearTimeout(timer);
+    }
+};
 
 /**
  * Reactive component that syncs monitor state to the page DOM.
@@ -780,7 +806,7 @@ class MonitorComponent extends BaseComponent {
         try {
             const state = this.getState();
 
-            const response = await Ajax.call([{
+            const request = Ajax.call([{
                 methodname: 'quiz_livequizmonitor_get_monitor_state',
                 args: {
                     cmid: this.cmid,
@@ -789,6 +815,13 @@ class MonitorComponent extends BaseComponent {
                     sortdirection: state.meta.sortdirection,
                 },
             }])[0];
+            const response = await waitForResponse(request, POLL_TIMEOUT_MS);
+
+            if (response === null) {
+                // There is no error to show. Warn that the data may be outdated, the next poll tries again.
+                this.reactive.dispatch('setStale', true);
+                return;
+            }
 
             // Discard a response requested before a local change, as it would undo that change.
             // The finally block still runs, so any queued forced poll fetches fresh data straight away.
