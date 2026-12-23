@@ -94,3 +94,16 @@ Feature: Other plugins extend the Live Quiz Monitor
     When I am on the live monitor report for "Quiz 1"
     And I wait "6" seconds
     Then "body[data-lqm-fixture-refreshed='1']" "css_element" should exist
+
+  Scenario: The site admin switches off a column of another plugin
+    Given I log out
+    And I log in as "admin"
+    And I am on the live monitor report for "Quiz 1"
+    And "Fixture value" "quiz_livequizmonitor > column" should exist
+    When I navigate to "Plugins > Activity modules > Quiz > Live monitor" in site administration
+    And I set the field "Fixture value (quiz_livequizmonitor)" to "0"
+    And I press "Save changes"
+    And I am on the live monitor report for "Quiz 1"
+    Then "Fixture value" "quiz_livequizmonitor > column" should not exist
+    And I should not see "Value 1"
+    And I should see "Name A"
