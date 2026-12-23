@@ -27,6 +27,7 @@ namespace quiz_livequizmonitor\test;
 use core\output\pix_icon;
 use moodle_url;
 use quiz_livequizmonitor\hook\before_monitor_page_render;
+use quiz_livequizmonitor\hook\declare_columns;
 use quiz_livequizmonitor\hook\declare_filters;
 use quiz_livequizmonitor\hook\extend_rows;
 
@@ -62,6 +63,17 @@ class behat_hook_callbacks {
     }
 
     /**
+     * Declare the column "Fixture value".
+     *
+     * @param declare_columns $hook Hook.
+     */
+    public static function declare_columns(declare_columns $hook): void {
+        if (self::is_enabled()) {
+            $hook->add_column('quiz_livequizmonitor', 'fixture', 'Fixture value');
+        }
+    }
+
+    /**
      * Declare the filters "Fixture position" and "Fixture last" of this plugin, and "Second fixture"
      * of a second plugin.
      *
@@ -87,7 +99,7 @@ class behat_hook_callbacks {
     }
 
     /**
-     * Add the column "Fixture value" with the student's position by name as value, highlight the
+     * Set the value of the column "Fixture value" to the student's position by name, highlight the
      * first student by name as warning and add a link to their profile, opening in a new tab.
      * Mark the students matching the declared options by their position.
      *
@@ -102,7 +114,6 @@ class behat_hook_callbacks {
         $students = array_values($hook->get_student_rows());
         usort($students, static fn($a, $b): int => strcmp($a->fullname, $b->fullname));
 
-        $hook->add_column('quiz_livequizmonitor', 'fixture', 'Fixture value');
         $text = self::is_changed() ? 'Changed ' : 'Value ';
         foreach ($students as $index => $student) {
             $position = $index + 1;

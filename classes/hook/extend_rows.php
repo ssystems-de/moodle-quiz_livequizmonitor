@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Hook to add columns, row highlights and row actions to the live quiz monitor.
+ * Hook to add column values, row highlights and row actions to the live quiz monitor.
  *
  * @package   quiz_livequizmonitor
  * @copyright 2026 Dennis Pfahl, ssystems GmbH <dpfahl@ssystems.de>
@@ -33,30 +33,28 @@ use quiz_livequizmonitor\local\extension_id;
 use stdClass;
 
 /**
- * Lets plugins add columns, row highlights and row actions to the live quiz monitor.
+ * Lets plugins add column values, row highlights and row actions to the live quiz monitor.
  *
  * Dispatched once per monitor state build (page load and every poll) with all students the
  * current user may see, so callbacks can load their data in one batch and use it for columns,
  * highlights and actions alike.
  *
- * - Columns are shown after the built-in data columns and before the actions column, and can be
- *   sorted and hidden like built-in columns. Pass the component of your plugin and the column name
- *   separately, e.g. "local_sebstatus" and "battery"; names may only contain letters and digits.
- *   The column id is "<component>-<name>".
+ * - Columns are declared with the declare_columns hook; here callbacks set their values. Values
+ *   for a column that the site admin switched off are ignored silently; check is_column_enabled()
+ *   to avoid loading data for it.
  * - If several plugins highlight the same row, the highest severity wins (danger > warning > info).
  * - Actions are plain links, shown after the built-in entries of the actions menu, separated by a divider.
- * - Programming errors that do not depend on data (invalid component or name, duplicate column,
- *   value for a column that is not registered, unknown severity, match for a filter that is not
- *   declared) throw a coding_exception.
- * - Labels may come from data. A column with an empty label shows its name instead, an action with
- *   an empty label is left out; both with a developer debugging message. Users who are not shown in
- *   the monitor are ignored silently.
+ * - Programming errors that do not depend on data (invalid component or name, value
+ *   for a column that is not declared, unknown severity, match for a filter that is not declared)
+ *   throw a coding_exception.
+ * - Labels may come from data. An action with an empty label is left out, with a developer debugging
+ *   message. Users who are not shown in the monitor are ignored silently.
  * - Filters and their options are declared with the declare_filters hook; here callbacks mark which
  *   students match an option. Check has_filter() first: filters may be declared for some quizzes
  *   only. A match for an option that is not declared is ignored with a debugging message, because
  *   options often come from data.
  */
-#[\core\attribute\label('Add columns, row highlights and row actions to the live quiz monitor.')]
+#[\core\attribute\label('Add column values, row highlights and row actions to the live quiz monitor.')]
 #[\core\attribute\tags('quiz_livequizmonitor')]
 final class extend_rows {
     /** @var string Informational highlight. */
@@ -104,8 +102,11 @@ final class extend_rows {
     /** @var stdClass[] Monitor rows indexed by user id. Internal, never handed out. */
     protected $rows = [];
 
-    /** @var array[] Registered columns indexed by column id, in registration order. */
-    protected $columns = [];
+    /** @var declare_columns|null Columns declared for this quiz, null when none were declared. */
+    protected $columns;
+
+    /** @var string[] Ids of the columns that the site admin switched off. */
+    protected $disabledcolumns;
 
     /** @var array[] Cells indexed by user id and column id. */
     protected $cells = [];
@@ -131,6 +132,8 @@ final class extend_rows {
      * @param int $groupid Active group id (0 = all groups).
      * @param stdClass[] $rows Student rows of the monitor.
      * @param declare_filters|null $filters Filters declared for this quiz, after the declare_filters dispatch.
+     * @param declare_columns|null $columns Columns declared for this quiz, after the declare_columns dispatch.
+     * @param string[] $disabledcolumns Ids of the columns that the site admin switched off.
      */
     public function __construct(
         stdClass $course,
@@ -139,6 +142,8 @@ final class extend_rows {
         int $groupid,
         array $rows,
         ?declare_filters $filters = null,
+        ?declare_columns $columns = null,
+        array $disabledcolumns = [],
     ) {
         $this->course = $course;
         $this->cm = $cm;
@@ -148,6 +153,8 @@ final class extend_rows {
             $this->rows[(int) $row->userid] = $row;
         }
         $this->filters = $filters;
+        $this->columns = $columns;
+        $this->disabledcolumns = $disabledcolumns;
     }
 
     // Monitor data.
@@ -232,41 +239,31 @@ final class extend_rows {
     // Columns.
 
     /**
-     * Register a column.
+     * Whether a column is declared for this quiz with the declare_columns hook, and the site admin
+     * has chosen to show it.
      *
-     * @param string $component Component of your plugin, e.g. "local_sebstatus".
-     * @param string $column Name of the column, letters and digits only, e.g. "battery".
-     * @param string $label Column header, already localised. If empty, the name is shown.
-     * @param bool $defaulthidden Whether the column is hidden until the user shows it.
-     * @throws \coding_exception If the component or the name is invalid, or the column is already registered.
+     * Values for a column that is switched off are ignored, so you only need this to avoid loading
+     * data that isn't shown.
+     *
+     * @param string $component Component of the plugin, as passed to declare_columns::add_column().
+     * @param string $column Name of the column, as passed to declare_columns::add_column().
+     * @return bool
      */
-    public function add_column(string $component, string $column, string $label, bool $defaulthidden = false): void {
-        $id = extension_id::make($component, $column, 'column');
-        if (isset($this->columns[$id])) {
-            throw new \coding_exception("Live quiz monitor column '{$id}' is already registered");
-        }
-        if (trim($label) === '') {
-            // The label may come from data, so this does not break the monitor.
-            debugging("Live quiz monitor column '{$id}' has no label, its name is shown instead", DEBUG_DEVELOPER);
-            $label = $column;
-        }
-
-        $this->columns[$id] = [
-            'id' => $id,
-            'label' => $label,
-            'defaulthidden' => $defaulthidden,
-        ];
+    public function is_column_enabled(string $component, string $column): bool {
+        return $this->columns !== null
+            && $this->columns->has_column($component, $column)
+            && !in_array($component . '-' . $column, $this->disabledcolumns, true);
     }
 
     /**
      * Set a plain text value. The text is escaped.
      *
-     * @param string $component Component of your plugin, as passed to add_column().
-     * @param string $column Name of the column, as passed to add_column().
+     * @param string $component Component of your plugin, as passed to declare_columns::add_column().
+     * @param string $column Name of the column, as passed to declare_columns::add_column().
      * @param int $userid Student user id.
      * @param string $text Plain text.
      * @param int|float|string|null $sortvalue Value to sort by; null sorts by the text.
-     * @throws \coding_exception If the column is not registered.
+     * @throws \coding_exception If the column is not declared for this quiz.
      */
     public function set_value(
         string $component,
@@ -275,18 +272,21 @@ final class extend_rows {
         string $text,
         int|float|string|null $sortvalue = null,
     ): void {
-        $this->add_cell(extension_id::make($component, $column, 'column'), $userid, s($text), $sortvalue);
+        $id = $this->get_shown_column_id($component, $column, $userid);
+        if ($id !== null) {
+            $this->add_cell($id, $userid, s($text), $sortvalue);
+        }
     }
 
     /**
      * Set an HTML value. The markup is cleaned, unsafe content (scripts, event handlers) is removed.
      *
-     * @param string $component Component of your plugin, as passed to add_column().
-     * @param string $column Name of the column, as passed to add_column().
+     * @param string $component Component of your plugin, as passed to declare_columns::add_column().
+     * @param string $column Name of the column, as passed to declare_columns::add_column().
      * @param int $userid Student user id.
      * @param string $html HTML fragment.
      * @param int|float|string|null $sortvalue Value to sort by; null sorts by the plain text of the HTML.
-     * @throws \coding_exception If the column is not registered.
+     * @throws \coding_exception If the column is not declared for this quiz.
      */
     public function set_html_value(
         string $component,
@@ -295,9 +295,11 @@ final class extend_rows {
         string $html,
         int|float|string|null $sortvalue = null,
     ): void {
-        $id = extension_id::make($component, $column, 'column');
-        $display = format_text($html, FORMAT_HTML, ['context' => $this->get_context(), 'filter' => false]);
-        $this->add_cell($id, $userid, $display, $sortvalue);
+        $id = $this->get_shown_column_id($component, $column, $userid);
+        if ($id !== null) {
+            $display = format_text($html, FORMAT_HTML, ['context' => $this->get_context(), 'filter' => false]);
+            $this->add_cell($id, $userid, $display, $sortvalue);
+        }
     }
 
     // Highlights.
@@ -404,15 +406,6 @@ final class extend_rows {
     // Results, read by the monitor after the dispatch.
 
     /**
-     * Registered columns in registration order.
-     *
-     * @return array[] List of ['id' => string, 'label' => string, 'defaulthidden' => bool].
-     */
-    public function get_columns(): array {
-        return array_values($this->columns);
-    }
-
-    /**
      * Extension cell values per student.
      *
      * @return array[] User id => column id => ['column', 'display', 'sortvalue', 'sortnumeric'].
@@ -465,22 +458,31 @@ final class extend_rows {
     // Internal helpers.
 
     /**
+     * Get the id of the column to set a value in, or null if the value isn't shown.
+     *
+     * @param string $component Component of the plugin.
+     * @param string $column Name of the column.
+     * @param int $userid Student user id.
+     * @return string|null Null if the column is switched off, or the user isn't shown in the monitor.
+     * @throws \coding_exception If the column is not declared for this quiz.
+     */
+    protected function get_shown_column_id(string $component, string $column, int $userid): ?string {
+        $id = extension_id::make($component, $column, 'column');
+        if ($this->columns === null || !$this->columns->has_column($component, $column)) {
+            throw new \coding_exception("Live quiz monitor column '{$id}' is not declared");
+        }
+        return $this->is_column_enabled($component, $column) && $this->is_known_user($userid) ? $id : null;
+    }
+
+    /**
      * Store a cleaned cell value.
      *
-     * @param string $id Column id.
+     * @param string $id Column id, from get_shown_column_id().
      * @param int $userid Student user id.
      * @param string $display Safe HTML to render.
      * @param int|float|string|null $sortvalue Value to sort by.
-     * @throws \coding_exception If the column is not registered.
      */
     protected function add_cell(string $id, int $userid, string $display, int|float|string|null $sortvalue): void {
-        if (!isset($this->columns[$id])) {
-            throw new \coding_exception("Live quiz monitor column '{$id}' is not registered");
-        }
-        if (!$this->is_known_user($userid)) {
-            return;
-        }
-
         if ($sortvalue === null) {
             // Without an explicit sort value, sort by the visible text.
             $sortvalue = core_text::strtolower(trim(html_entity_decode(strip_tags($display), ENT_QUOTES, 'UTF-8')));

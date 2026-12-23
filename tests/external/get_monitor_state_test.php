@@ -45,6 +45,16 @@ final class get_monitor_state_test extends advanced_testcase {
     use group_scope_test_trait;
 
     /**
+     * Show all the columns that the test callbacks declare.
+     */
+    protected function setUp(): void {
+        parent::setUp();
+        $this->resetAfterTest();
+        // Installing or upgrading a plugin that declares columns saves the setting; start as if it was never saved.
+        unset_config(\quiz_livequizmonitor\local\column_helper::SETTING_PLUGINCOLUMNS, 'quiz_livequizmonitor');
+    }
+
+    /**
      * Teacher with capability receives valid payload shape.
      */
     public function test_execute_returns_monitor_state(): void {

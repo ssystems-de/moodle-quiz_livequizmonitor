@@ -42,6 +42,16 @@ After installing the plugin, it is ready to use without the need for any configu
 
 The report shows the current activity (and selected group, if group mode is used) and refreshes as students progress.
 
+### Choosing the columns
+
+Site admins choose which columns the monitor shows, in *Site administration > Plugins > Activity modules > Quiz > Live monitor*:
+
+- **Student details to show**: chosen from the user ID and the fields in Moodle's *Show user identity* setting (*Site administration > Users > Permissions > User policies*), for example ID number, email, department, or a custom profile field. To offer more fields, add them to *Show user identity*. Each detail gets its own column after the student's name, and students can be found by searching for it. As in other Moodle reports, Moodle's usual rules decide who sees them: users need `moodle/site:viewuseridentity`, and some fields need more.
+- **Attempt details to show**: progress, time left and end time.
+- **Details from other plugins to show**: the columns that other plugins add (see *Extending the monitor*), each with the name of its plugin, e.g. *Battery (local_sebstatus)*. All columns are shown until the setting is first saved; after that, columns of plugins installed later stay off until an admin ticks them. This setting only appears if a plugin adds columns.
+
+By default the monitor shows all the *Show user identity* fields (email, unless the site has changed it), progress, time left and end time. Each user can hide or show any column except Status and Actions.
+
 If you want to learn more about using quiz report plugins in Moodle, please see https://docs.moodle.org/en/Quiz_reports.
 
 
@@ -76,19 +86,24 @@ Other plugins can add information, filters and links to the Live Monitor without
 
 | Hook | Runs | Lets you |
 |------|------|----------|
+| `\quiz_livequizmonitor\hook\declare_columns` | page load and every poll, before `extend_rows`; also on the site settings page, without a quiz | declare columns, which the site admin can switch on or off |
 | `\quiz_livequizmonitor\hook\declare_filters` | page load and every poll, before `extend_rows` | declare filters with options for the filter toolbar, each filter is its own group |
-| `\quiz_livequizmonitor\hook\extend_rows` | page load and every poll | add columns with a value per student, highlight rows as `info`, `warning` or `danger`, add links to the per-student actions menu, and mark which students match your filters |
+| `\quiz_livequizmonitor\hook\extend_rows` | page load and every poll | set the values of your columns per student, highlight rows as `info`, `warning` or `danger`, add links to the per-student actions menu, and mark which students match your filters |
 | `\quiz_livequizmonitor\hook\before_monitor_page_render` | page load | load your own JavaScript on the monitor page |
 
 `extend_rows` gives you `get_course()`, `get_cm()`, `get_quiz()`, `get_context()`, `get_groupid()`, `get_userids()` and `get_student_rows()`. The students are only those the current user may see (groups and access restrictions are applied). `get_student_rows()` returns the data of the monitor rows as the monitor computed it (no user records), so you can e.g. fill your column only for idle students. Available fields: `userid`, `fullname`, `email` (empty if the user may not see it), `status`, `attemptid`, `attemptendat` (in-progress attempts only), `endtime` (when the attempt was due to close, also for completed attempts; null if not started or there is no deadline), `timeremaining`, `progressanswered`, `progresstotal`.
 
-`declare_filters` gives you `get_course()`, `get_cm()`, `get_quiz()` and `get_context()`, but no students: declare the filters that make sense for this quiz, e.g. only for quizzes that require Safe Exam Browser. The quiz is optional: without a quiz (e.g. for a site setting), course, course module and quiz are `null`, `get_context()` is the system context, and you declare every filter your plugin can offer. In `extend_rows`, `has_filter()` tells you whether a filter is declared for this quiz.
+`declare_columns` and `declare_filters` give you `get_course()`, `get_cm()`, `get_quiz()` and `get_context()`, but no students: declare the columns and filters that make sense for this quiz, e.g. only for quizzes that require Safe Exam Browser. The quiz is optional: without a quiz (for the site setting), course, course module and quiz are `null`, `get_context()` is the system context, and you declare every column and filter your plugin can offer. In `extend_rows`, `is_column_enabled()` tells you whether a column is declared for this quiz and switched on by the site admin, and `has_filter()` whether a filter is declared for this quiz.
 
 ### Minimal example
 
 ```php
 // local/sebstatus/db/hooks.php
 $callbacks = [
+    [
+        'hook' => \quiz_livequizmonitor\hook\declare_columns::class,
+        'callback' => [\local_sebstatus\monitor_callbacks::class, 'declare_columns'],
+    ],
     [
         'hook' => \quiz_livequizmonitor\hook\extend_rows::class,
         'callback' => [\local_sebstatus\monitor_callbacks::class, 'extend_rows'],
@@ -105,6 +120,10 @@ $callbacks = [
 namespace local_sebstatus;
 
 class monitor_callbacks {
+    public static function declare_columns(\quiz_livequizmonitor\hook\declare_columns $hook): void {
+        $hook->add_column(component: 'local_sebstatus', column: 'battery', label: get_string('battery', 'local_sebstatus'));
+    }
+
     public static function declare_filters(\quiz_livequizmonitor\hook\declare_filters $hook): void {
         // Without a quiz (e.g. for a site setting), declare everything; with a quiz, only for SEB quizzes.
         $quiz = $hook->get_quiz();
@@ -122,7 +141,6 @@ class monitor_callbacks {
     }
 
     public static function extend_rows(\quiz_livequizmonitor\hook\extend_rows $hook): void {
-        $hook->add_column(component: 'local_sebstatus', column: 'battery', label: get_string('battery', 'local_sebstatus'));
         // The filters are only declared for some quizzes: match them only where they are declared.
         $battery = $hook->has_filter(component: 'local_sebstatus', filter: 'battery');
         $network = $hook->has_filter(component: 'local_sebstatus', filter: 'network');
@@ -151,13 +169,13 @@ class monitor_callbacks {
 ### Rules
 
 - **Components and names**: pass the component of your plugin (e.g. `local_sebstatus`) and the name of the column, filter or option separately. The component is checked with `PARAM_COMPONENT`, names with `PARAM_ALPHANUM` (letters and digits only). They are checked, not cleaned: an invalid value throws a `coding_exception`. Names are keys, not text for users: use a stable key such as an id from your data, and put the text into the label. The monitor builds the ids, e.g. `local_sebstatus-battery`.
-- **Columns** appear after the built-in columns, before *Actions*, and can be sorted and hidden like built-in columns. Pass `defaulthidden: true` to `add_column()` to hide a column until the user shows it.
+- **Columns**: declare a column with `add_column($component, $column, $label, $defaulthidden)` in `declare_columns`, and set its values in `extend_rows`. Columns appear after the built-in columns, before *Actions*, and can be sorted and hidden like built-in columns. Values for a column that the site admin switched off are ignored silently; if they are expensive to load, check `is_column_enabled()` first. Pass `defaulthidden: true` to `add_column()` to hide a column until the user shows it.
 - **Values**: `set_value()` takes plain text (escaped). `set_html_value()` takes HTML, which is cleaned (no scripts or event handlers). The optional sort value can be a number or text; without it, rows sort by the visible text. Rows without a value sort last. The search box also finds the visible text of your values (not markup or sort values), even when the user has hidden the column.
 - **Highlights**: if several plugins highlight the same row, the highest severity wins (`danger` > `warning` > `info`).
 - **Actions** are plain links (`moodle_url`), shown after the built-in entries. Interactive actions are not supported; use the page hook and your own JavaScript instead.
 - **Filters**: declare a filter with `add_filter($component, $filter, $label)` and its options with `add_filter_option($component, $filter, $option, $label, $icon)`. A plugin can declare several filters. Each filter is its own group in the filter toolbar, after the built-in groups, with *All* first and the number of matching students per option; a filter without options is not shown. In `extend_rows`, mark matching students with `add_filter_match($component, $filter, $option, $userid)`, but only for filters for which `has_filter()` is true. Like the status filter, users can select one option per filter; filters, also of the same plugin, and the other active filters combine with AND. A student may match several options of a filter.
-- **Errors**: exceptions thrown by your callback are not caught, as with any other Moodle hook. Programming errors that do not depend on data throw a `coding_exception`: an invalid component or name, a duplicate column, filter or option, a value for a column that is not registered, an unknown severity, an option for a filter that is not declared, a match for a filter that is not declared. Register your columns unconditionally and leave values empty instead; match only declared filters. Some problems may come from data and only trigger a developer debugging message: a column, filter or option with an empty label shows its name instead, an action with an empty label is left out, and a match for an option that is not declared is ignored. Values, highlights, actions and matches for users who are not shown in the monitor are ignored silently.
-- **Performance**: `extend_rows` runs on every poll, about every 5 seconds for every open monitor. Load your data for all students in one batch and cache external data. `declare_filters` runs on every poll too: do not load per-student data there, mark matches in `extend_rows` with the data you load anyway.
+- **Errors**: exceptions thrown by your callback are not caught, as with any other Moodle hook. Programming errors that do not depend on data throw a `coding_exception`: an invalid component or name, a duplicate column, filter or option, a value for a column that is not declared, an unknown severity, an option for a filter that is not declared, a match for a filter that is not declared. If you declare a column for some quizzes only, check `is_column_enabled()` before setting its values; match only declared filters. Some problems may come from data and only trigger a developer debugging message: a column, filter or option with an empty label shows its name instead, an action with an empty label is left out, and a match for an option that is not declared is ignored. Values, highlights, actions and matches for users who are not shown in the monitor are ignored silently.
+- **Performance**: `extend_rows` runs on every poll, about every 5 seconds for every open monitor. Load your data for all students in one batch and cache external data. `declare_columns` and `declare_filters` run on every poll too: do not load per-student data there, mark matches in `extend_rows` with the data you load anyway.
 - **Permissions**: hooks only run for users with `quiz/livequizmonitor:view`. Add your own capability checks inside your callback if needed.
 - **New columns, filters and options** appear after a page reload; the table header and the filter toolbar are not rebuilt during polling. Counts and matches update on every poll; a selected option that is no longer declared stops filtering.
 

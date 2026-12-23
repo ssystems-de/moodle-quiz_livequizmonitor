@@ -53,7 +53,7 @@ use stdClass;
  * - Labels may come from data. An empty label shows the name instead, with a developer debugging
  *   message.
  *
- * Columns are not declared here.
+ * Columns are declared with the declare_columns hook.
  */
 #[\core\attribute\label('Declare filters for the filter toolbar of the live quiz monitor.')]
 #[\core\attribute\tags('quiz_livequizmonitor')]
